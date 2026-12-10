@@ -139,7 +139,7 @@ export function LadderChip({ trust, amount, now }: { trust: TrustView | null | u
         <span>→ will be held until the receiver confirms</span>
       </div>
     );
-  const days = Math.max(0, Math.floor((trust.until - now) / 86400));
+  const days = Math.max(0, Math.round((trust.until - now) / 86400));
   const cap = BigInt(trust.cap);
   if (amount !== null && amount > cap)
     return (
