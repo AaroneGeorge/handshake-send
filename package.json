@@ -13,7 +13,11 @@
     "build": "pnpm --filter web build",
     "typecheck": "pnpm -r typecheck",
     "example": "pnpm --filter examples run",
-    "check:shanghai": "node tools/check-shanghai.mjs contracts/out"
+    "check:shanghai": "node tools/check-shanghai.mjs contracts/out",
+    "fund": "pnpm --filter scripts fund",
+    "e2e": "pnpm --filter scripts e2e",
+    "attacks": "pnpm --filter scripts attacks",
+    "return-funds": "pnpm --filter scripts return-funds"
   },
   "pnpm": {
     "overrides": {
