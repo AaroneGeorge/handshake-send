@@ -2,11 +2,14 @@
   "network": "aevum",
   "chainId": 44005,
   "token": "0x456569838f1d43009A91ebA4263147Afd7233483",
-  "handshakeSend": "0x7dDa276D9c0FC1086E99c83cfA248951FD1C3a35",
-  "deployBlock": 5369461,
-  "deployTx": "0xddf8e10ae5748afa948bddfe1ab9006f2df29c6c229013d649b497f866e83577",
+  "handshakeSend": "0xb8F76538030e715Dc61a35eECAe6a81740fB9528",
+  "deployBlock": 5370470,
+  "deployTx": "0x010b1f4e8afc54fea177c33a781ae8826f50c31dd0e7b95e11b0d701cdc9db00",
   "verified": true,
   "minTimeout": 60,
   "maxTimeout": 604800,
-  "sourceCommit": "f62ac4d"
+  "version": "v2",
+  "previous": {
+    "v1": "0x7dDa276D9c0FC1086E99c83cfA248951FD1C3a35"
+  }
 }

@@ -401,7 +401,7 @@ contract HandshakeSend is EIP712, ReentrancyGuard {
         Permit calldata p,
         uint64 bindDeadline,
         bytes calldata agentSig
-    ) external {
+    ) external nonReentrant {
         if (
             agent == address(0) || agent == msg.sender || perPayCap == 0 || perPayCap > dailyCap || dailyCap > budget
                 || expiry <= block.timestamp || expiry > block.timestamp + MAX_MANDATE_TTL
