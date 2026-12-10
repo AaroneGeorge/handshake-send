@@ -1,0 +1,8 @@
+{
+  "network": "fork",
+  "chainId": 440050,
+  "token": "0x456569838f1d43009A91ebA4263147Afd7233483",
+  "handshakeSend": null,
+  "deployBlock": null,
+  "deployTx": null
+}
