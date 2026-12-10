@@ -1,0 +1,347 @@
+import "server-only";
+import { NextResponse } from "next/server";
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  HttpRequestError,
+  TimeoutError,
+  WaitForTransactionReceiptTimeoutError,
+  type Abi,
+  type Address,
+  type Hex,
+} from "viem";
+import { nonceManager } from "viem/accounts";
+import { handshakeSendAbi } from "@aevum-kit/aevum";
+import {
+  chain,
+  handshakeAddress,
+  publicClient,
+  relayerAccount,
+  serial,
+  walletFor,
+} from "@/lib/server/chain";
+import { errorPlain, HOLD_STATE, shortAddr, tokenErrorPlain } from "@/lib/handshake";
+
+/**
+ * Relayer rails shared by every Handshake Send route. The relayer only ever builds calldata for deposit, accept,
+ * cancelWithSig and refund on our contract (plus the demo's token transferWithAuthorization for Bob's return).
+ *
+ * In-memory state (rate limits, in-flight map, cached results, tx log) lives in this one long-lived Node process.
+ */
+
+export const MAX_BODY_BYTES = 8 * 1024;
+const PER_IP_PER_MINUTE = 30;
+const MIN_RELAYER_WEI = 50_000_000_000_000_000n; // 0.05 tQDAY
+const RECEIPT_WAIT_MS = 30_000;
+const FORCED_GAS = 300_000n;
+
+// ------------------------------------------------------------------ responses
+
+export class Refusal extends Error {
+  constructor(
+    public plain: string,
+    public status = 422,
+    public code = "Refused",
+    public extra: Record<string, unknown> = {},
+  ) {
+    super(plain);
+  }
+}
+
+export const fail = (plain: string, status = 400, code = "BadRequest") =>
+  NextResponse.json({ error: code, plain }, { status });
+
+export function failFrom(e: unknown) {
+  if (e instanceof Refusal) return NextResponse.json({ error: e.code, plain: e.plain, ...e.extra }, { status: e.status });
+  const d = decodeError(e);
+  return NextResponse.json({ error: d.code, plain: d.plain }, { status: d.status });
+}
+
+/** JSON-safe: bigints become decimal strings. */
+export function json(data: unknown, status = 200) {
+  return new NextResponse(JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? v.toString() : v)), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+}
+
+// ------------------------------------------------------------------ request rails
+
+/** Token bucket per client IP: 30 requests a minute, refilled continuously. */
+const buckets = new Map<string, { tokens: number; at: number }>();
+export function rateLimited(req: Request, perMinute = PER_IP_PER_MINUTE, scope = "post"): boolean {
+  const key = `${scope}:${clientIp(req)}`;
+  const now = Date.now();
+  const b = buckets.get(key) ?? { tokens: perMinute, at: now };
+  b.tokens = Math.min(perMinute, b.tokens + ((now - b.at) / 60_000) * perMinute);
+  b.at = now;
+  const limited = b.tokens < 1;
+  if (!limited) b.tokens -= 1;
+  buckets.set(key, b);
+  if (buckets.size > 10_000) for (const [k, v] of buckets) if (now - v.at > 120_000) buckets.delete(k);
+  return limited;
+}
+
+/** Clients can write any X-Forwarded-For; only the last entry (appended by our own proxy) is trusted. */
+export function clientIp(req: Request): string {
+  const trusted = process.env.TRUSTED_IP_HEADER?.trim().toLowerCase();
+  if (trusted) return req.headers.get(trusted)?.split(",")[0]?.trim() || "unknown";
+  const xff = req.headers.get("x-forwarded-for");
+  if (xff) return xff.split(",").at(-1)?.trim() || "unknown";
+  return req.headers.get("x-real-ip")?.trim() || "unknown";
+}
+
+/** Rate limit + size limit + JSON parse. Throws a Refusal the route turns into a response. */
+export async function readBody(req: Request): Promise<Record<string, unknown>> {
+  if (rateLimited(req)) throw new Refusal("Too many requests. Wait a minute and try again.", 429, "RateLimited");
+  const len = Number(req.headers.get("content-length") ?? 0);
+  if (len > MAX_BODY_BYTES) throw new Refusal("Request too large.", 413, "TooLarge");
+  const text = await req.text();
+  if (text.length > MAX_BODY_BYTES) throw new Refusal("Request too large.", 413, "TooLarge");
+  try {
+    const body = JSON.parse(text || "{}");
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
+    return body as Record<string, unknown>;
+  } catch {
+    throw new Refusal("Invalid JSON.", 400, "BadRequest");
+  }
+}
+
+// ------------------------------------------------------------------ chain readiness
+
+export function contract(): Address {
+  if (!handshakeAddress) throw new Refusal("The HandshakeSend contract is not deployed on this network yet.", 503, "NotDeployed");
+  return handshakeAddress;
+}
+
+let balCache: { at: number; wei: bigint } | null = null;
+export async function relayerBalance(): Promise<bigint | null> {
+  const acct = relayerAccount();
+  if (!acct) return null;
+  if (balCache && Date.now() - balCache.at < 10_000) return balCache.wei;
+  const wei = await publicClient.getBalance({ address: acct.address });
+  balCache = { at: Date.now(), wei };
+  return wei;
+}
+
+export async function relayer() {
+  const acct = relayerAccount();
+  if (!acct) throw new Refusal("The relayer is not configured on this server.", 503, "RelayerDown");
+  let wei: bigint | null;
+  try {
+    wei = await relayerBalance();
+  } catch (e) {
+    throw new Refusal(decodeError(e).plain, 503, "RpcDown");
+  }
+  if (wei !== null && wei < MIN_RELAYER_WEI)
+    throw new Refusal("The relayer is low on gas (under 0.05 tQDAY), so it is not sending right now. Try again later.", 503, "RelayerLow");
+  return acct;
+}
+
+// ------------------------------------------------------------------ errors
+
+export interface Decoded {
+  status: number;
+  code: string;
+  plain: string;
+}
+
+export function decodeError(e: unknown, ctx: { receiver?: string; state?: string } = {}): Decoded {
+  if (e instanceof Refusal) return { status: e.status, code: e.code, plain: e.plain };
+  if (e instanceof BaseError) {
+    const revert = e.walk((x) => x instanceof ContractFunctionRevertedError);
+    if (revert instanceof ContractFunctionRevertedError) {
+      const name = revert.data?.errorName;
+      if (name && name !== "Error") {
+        const receiver = ctx.receiver ? shortAddr(ctx.receiver) : undefined;
+        return { status: 422, code: name, plain: errorPlain(name, { ...ctx, receiver }) };
+      }
+      const reason = revert.reason ?? "";
+      const t = tokenErrorPlain(reason);
+      if (t) return { status: 422, code: "TokenRefused", plain: t };
+      if (reason) return { status: 422, code: "Reverted", plain: reason };
+    }
+    const msg = `${e.message} ${e.details ?? ""}`;
+    if (/insufficient funds/i.test(msg))
+      return { status: 503, code: "RelayerOutOfGas", plain: "The relayer is out of gas (tQDAY). Try again later." };
+    const t = tokenErrorPlain(msg);
+    if (t) return { status: 422, code: "TokenRefused", plain: t };
+    if (e.walk((x) => x instanceof HttpRequestError || x instanceof TimeoutError) || /fetch failed|ECONNREFUSED/i.test(msg))
+      return { status: 503, code: "RpcDown", plain: "The chain's RPC is not answering. Try again in a minute." };
+    return { status: 502, code: "ChainError", plain: e.shortMessage };
+  }
+  if (e instanceof Error && /fetch failed|ECONNREFUSED/i.test(e.message))
+    return { status: 503, code: "RpcDown", plain: "The chain's RPC is not answering. Try again in a minute." };
+  console.error("[relayer]", e);
+  return { status: 500, code: "Internal", plain: "Something went wrong on the server. Try again." };
+}
+
+// ------------------------------------------------------------------ holds
+
+export interface ChainHold {
+  payer: Address;
+  amount: bigint;
+  receiver: Address;
+  expiry: number;
+  createdAt: number;
+  state: number;
+  stateName: string;
+  kind: number;
+  trustCap: bigint;
+  codeCommit: Hex;
+}
+
+export async function readHold(holdId: Hex): Promise<ChainHold> {
+  const h = await publicClient.readContract({ address: contract(), abi: handshakeSendAbi, functionName: "getHold", args: [holdId] });
+  return {
+    payer: h.payer,
+    amount: h.amount,
+    receiver: h.receiver,
+    expiry: Number(h.expiry),
+    createdAt: Number(h.createdAt),
+    state: Number(h.state),
+    stateName: HOLD_STATE[Number(h.state)] ?? "Unknown",
+    kind: Number(h.kind),
+    trustCap: h.trustCap,
+    codeCommit: h.codeCommit,
+  };
+}
+
+// ------------------------------------------------------------------ tx log and per-hold hashes (memory)
+
+export interface TxEntry {
+  at: number;
+  event: string;
+  hash: Hex;
+  status: "confirmed" | "reverted" | "pending";
+  holdId?: Hex;
+}
+
+const txLog: TxEntry[] = [];
+export function logTx(e: TxEntry) {
+  const i = txLog.findIndex((x) => x.hash === e.hash);
+  if (i >= 0) txLog[i] = e;
+  else txLog.unshift(e);
+  if (txLog.length > 100) txLog.length = 100;
+}
+export const recentTxs = () => txLog.slice(0, 50);
+
+export type HoldTxs = Partial<Record<"deposit" | "accept" | "cancel" | "refund", Hex>> & { failed?: Hex[] };
+const holdTxs = new Map<string, HoldTxs>();
+export function holdTxsOf(holdId: Hex): HoldTxs {
+  return holdTxs.get(holdId.toLowerCase()) ?? {};
+}
+export function recordHoldTx(holdId: Hex, kind: keyof Omit<HoldTxs, "failed"> | "failed", hash: Hex) {
+  const cur = { ...holdTxsOf(holdId) };
+  if (kind === "failed") cur.failed = [...(cur.failed ?? []), hash];
+  else cur[kind] = hash;
+  holdTxs.set(holdId.toLowerCase(), cur);
+}
+
+// ------------------------------------------------------------------ idempotency
+
+/** One promise per key: concurrent identical calls share it; a successful result is kept and returned again. */
+const inflight = new Map<string, Promise<unknown>>();
+const done = new Map<string, unknown>();
+export function cachedResult<T>(key: string): T | undefined {
+  return done.get(key) as T | undefined;
+}
+export async function once<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  if (done.has(key)) return done.get(key) as T;
+  const running = inflight.get(key);
+  if (running) return running as Promise<T>;
+  const p = fn()
+    .then((r) => {
+      done.set(key, r);
+      if (done.size > 2000) done.delete(done.keys().next().value as string);
+      return r;
+    })
+    .finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
+}
+
+// ------------------------------------------------------------------ send
+
+export interface SendResult {
+  txHash: Hex;
+  status: "confirmed" | "reverted" | "pending";
+  result?: unknown;
+}
+
+interface SendArgs {
+  address: Address;
+  abi: Abi;
+  functionName: string;
+  args: readonly unknown[];
+  /** Tx strip label (or one computed from the simulation result). */
+  event: string;
+  label?: (result: unknown) => string;
+  holdId?: Hex;
+  /** Skip simulation and send with a fixed gas limit, so a reverting tx lands on chain (demo only). */
+  force?: boolean;
+  ctx?: { receiver?: string; state?: string };
+}
+
+/**
+ * Simulate (unless forced), then send as a legacy tx through the one serial queue, then wait up to 30 s for the
+ * receipt. A revert in simulation becomes a Refusal with the plain-language reason (HTTP 422) and costs no gas.
+ */
+export async function send(a: SendArgs): Promise<SendResult> {
+  const acct = await relayer();
+  const call = { address: a.address, abi: a.abi, functionName: a.functionName, args: a.args } as const;
+  let result: unknown;
+  const hash = await serial(async () => {
+    if (!a.force) {
+      try {
+        result = await simulate(call, acct.address);
+      } catch (e) {
+        const d = decodeError(e, a.ctx);
+        throw new Refusal(d.plain, d.status, d.code);
+      }
+    }
+    const wallet = walletFor(acct);
+    const write = () => {
+      // Another process may share this key (scripts, a second server): always start from the chain's pending nonce.
+      nonceManager.reset({ address: acct.address, chainId: chain.id });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return wallet.writeContract({ ...(call as any), account: acct, chain, type: "legacy", ...(a.force ? { gas: FORCED_GAS } : {}) });
+    };
+    try {
+      return (await write()) as Hex;
+    } catch (e) {
+      if (e instanceof BaseError && /nonce/i.test(e.message)) return (await write()) as Hex;
+      throw e;
+    }
+  });
+  balCache = null;
+  const event = a.label ? a.label(result) : a.event;
+  logTx({ at: Date.now(), event, hash, status: "pending", holdId: a.holdId });
+  let status: SendResult["status"] = "pending";
+  try {
+    const r = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_WAIT_MS, pollingInterval: 1_000 });
+    status = r.status === "success" ? "confirmed" : "reverted";
+  } catch (e) {
+    if (!(e instanceof WaitForTransactionReceiptTimeoutError)) console.error("[relayer] receipt", e);
+  }
+  logTx({ at: Date.now(), event: status === "reverted" ? `${event} (reverted on chain)` : event, hash, status, holdId: a.holdId });
+  return { txHash: hash, status, result };
+}
+
+export const handshakeAbi = handshakeSendAbi as Abi;
+
+/**
+ * eth_call against the pending block: its timestamp is "now", like the block the tx will land in. (An idle chain's
+ * latest block can be minutes old, which would misjudge expiry and signature windows.) Falls back to latest if
+ * the RPC does not serve pending.
+ */
+async function simulate(call: { address: Address; abi: Abi; functionName: string; args: readonly unknown[] }, account: Address) {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (await publicClient.simulateContract({ ...(call as any), account, blockTag: "pending" })).result as unknown;
+  } catch (e) {
+    if (e instanceof BaseError && e.walk((x) => x instanceof ContractFunctionRevertedError)) throw e;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (await publicClient.simulateContract({ ...(call as any), account })).result as unknown;
+  }
+}
