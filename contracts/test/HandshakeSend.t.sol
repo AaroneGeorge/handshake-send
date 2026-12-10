@@ -1315,7 +1315,7 @@ contract HandshakeSendTest is HandshakeBase {
     ///      agent, setMandate deletes ownerOfAgent[X] even though owner B has since bound X. B's live agent then
     ///      reverts NotAgent until B rebinds. Fix: only delete the reverse mapping if it still points at msg.sender.
     function test_FINDING_oldOwnerSwitchingAgentUnbindsAnotherOwnersAgent() public {
-        vm.skip(true); // known contract finding; reported with a fix diff, skipped so the suite stays green
+        // was a finding; fixed in HandshakeSend (owner-scoped unbind, epoch-tagged agent holds)
         _demoMandate(); // alice -> agent
         vm.prank(alice);
         hs.revokeMandate();
@@ -1328,7 +1328,7 @@ contract HandshakeSendTest is HandshakeBase {
     ///      mandate (epoch N+1), credits its amount to the NEW mandate's budget, so budgetLeft can exceed the
     ///      budget the owner just set (matters when the allowance is larger than the budget, e.g. approve(max)).
     function test_FINDING_closingOldEpochAgentHoldInflatesNewBudget() public {
-        vm.skip(true); // known contract finding; reported with a fix diff, skipped so the suite stays green
+        // was a finding; fixed in HandshakeSend (owner-scoped unbind, epoch-tagged agent holds)
         _demoMandate(); // budget 1.00
         bytes32 id = _heldRequest(vendor, C30, INV1);
         _setMandate(aliceKey, agentKey, C30, C50, C50, 1 hours); // new mandate: budget 0.50

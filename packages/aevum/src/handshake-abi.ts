@@ -764,6 +764,11 @@ export const handshakeSendAbi = [
             "internalType": "uint8"
           },
           {
+            "name": "epoch",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
             "name": "trustCap",
             "type": "uint96",
             "internalType": "uint96"

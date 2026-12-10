@@ -69,6 +69,7 @@ contract HandshakeSend is EIP712, ReentrancyGuard {
         State state;
         Kind kind;
         uint8 ringSlot; // agent holds: slot in the owner's spend ring (for credit-back)
+        uint32 epoch; // agent holds: mandate epoch they were counted under (credit-back only to that mandate)
         uint96 trustCap; // per-payment cap of the trust granted on release
         bytes32 codeCommit; // keccak256(abi.encode(holdId, code)); 0 = not acceptable yet (agent hold before ownerApprove)
     }
@@ -422,7 +423,9 @@ contract HandshakeSend is EIP712, ReentrancyGuard {
         if (token.allowance(msg.sender, address(this)) < budget) revert BadParams();
 
         Mandate storage m = mandates[msg.sender];
-        if (m.agent != address(0) && m.agent != agent) delete ownerOfAgent[m.agent];
+        if (m.agent != address(0) && m.agent != agent && ownerOfAgent[m.agent] == msg.sender) {
+            delete ownerOfAgent[m.agent]; // only release our own binding, never another owner's
+        }
         uint32 epoch = m.epoch + 1;
         mandates[msg.sender] = Mandate({
             agent: agent,
@@ -523,6 +526,7 @@ contract HandshakeSend is EIP712, ReentrancyGuard {
         h.state = State.Held;
         h.kind = Kind.Agent;
         h.ringSlot = slot;
+        h.epoch = m.epoch;
         h.trustCap = amount; // on release the owner gets an L1 handshake with this payee (lets the owner promote it)
         uint8 heldReason = pe.until > block.timestamp ? OVER_PAYEE_CAP : NEW_PAYEE;
         emit HoldCreated(holdId, owner, payee, amount, h.expiry, Kind.Agent);
@@ -647,10 +651,13 @@ contract HandshakeSend is EIP712, ReentrancyGuard {
             }
         } else {
             Mandate storage m = mandates[payer];
-            m.budgetLeft += amount;
             invoiceSeen[payer][agentInvoice[holdId]] = false; // a cancelled poisoned invoice must not block the real one
-            Spend storage s = _ring[payer][h.ringSlot];
-            if (s.at == h.createdAt && s.amount == amount) delete _ring[payer][h.ringSlot];
+            if (h.epoch == m.epoch) {
+                // Credit back only to the mandate it was counted under; a newer mandate starts from its own budget.
+                m.budgetLeft += amount;
+                Spend storage s = _ring[payer][h.ringSlot];
+                if (s.at == h.createdAt && s.amount == amount) delete _ring[payer][h.ringSlot];
+            }
         }
         if (to == State.Cancelled) emit Cancelled(holdId, payer, amount);
         else emit Refunded(holdId, payer, amount, msg.sender);
