@@ -17,7 +17,7 @@ AMOUNT      ?= 100
 # `make fork` runs under its own chain ID so wallets and signatures never mix it up with the real testnet.
 FORK_CHAIN  := 440050
 
-.PHONY: help install build test test-fork check anvil fork deploy-local deploy-fork deploy-aevum mint deal dev
+.PHONY: help install build test test-unit test-invariant gas-report test-fork check anvil fork deploy-local deploy-fork deploy-aevum mint deal dev
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36mmake %-14s\033[0m %s\n", $$1, $$2}'
@@ -32,6 +32,16 @@ build: ## Compile contracts and check they are Shanghai-safe
 
 test: ## Unit tests (local, no network)
 	cd contracts && forge test --no-match-path 'test/fork/*' -vv
+
+test-unit: ## Unit + contrast tests only (no invariant, no network)
+	cd contracts && forge test --no-match-path 'test/{fork,invariant}/*' -vv
+
+test-invariant: ## HandshakeSend invariant test (handler-based, mock token, ~1 min)
+	cd contracts && forge test --match-path 'test/invariant/*' -vv
+
+gas-report: ## Gas report of the unit tests into contracts/gas-report.txt
+	cd contracts && { echo "# forge test --no-match-path 'test/{fork,invariant}/*' --gas-report"; echo; \
+	  NO_COLOR=1 forge test --no-match-path 'test/{fork,invariant}/*' --gas-report 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | sed -n '/╭/,$$p'; } > gas-report.txt
 
 test-fork: ## Tests against the real tUSD8 on a local fork of Aevum (no funds needed)
 	cd contracts && forge test --match-path 'test/fork/*' --fork-url $(AEVUM_RPC) -vv
