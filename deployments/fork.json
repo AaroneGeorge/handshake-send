@@ -2,7 +2,7 @@
   "network": "fork",
   "chainId": 440050,
   "token": "0x456569838f1d43009A91ebA4263147Afd7233483",
-  "handshakeSend": null,
-  "deployBlock": null,
+  "handshakeSend": "0x7dDa276D9c0FC1086E99c83cfA248951FD1C3a35",
+  "deployBlock": 5369248,
   "deployTx": null
 }
