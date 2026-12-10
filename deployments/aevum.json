@@ -2,7 +2,11 @@
   "network": "aevum",
   "chainId": 44005,
   "token": "0x456569838f1d43009A91ebA4263147Afd7233483",
-  "handshakeSend": null,
-  "deployBlock": null,
-  "deployTx": null
+  "handshakeSend": "0x7dDa276D9c0FC1086E99c83cfA248951FD1C3a35",
+  "deployBlock": 5369461,
+  "deployTx": "0xddf8e10ae5748afa948bddfe1ab9006f2df29c6c229013d649b497f866e83577",
+  "verified": true,
+  "minTimeout": 60,
+  "maxTimeout": 604800,
+  "sourceCommit": "f62ac4d"
 }
