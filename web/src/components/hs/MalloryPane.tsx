@@ -49,7 +49,7 @@ function MalloryHold({ h }: { h: HoldView }) {
     set({ busy: true });
     try {
       const r = await api.demoAccept({ as: "mallory", holdId: h.holdId, force });
-      set({ busy: false, txHash: r.txHash, status: r.status, plain: r.status === "reverted" ? "Reverted on chain: BadCode. The money stayed in the contract." : a.plain });
+      set({ busy: false, txHash: r.txHash, status: r.status });
       await refresh();
     } catch (e) {
       set({ busy: false, plain: e instanceof ApiError ? e.plain : "Something went wrong.", code: e instanceof ApiError ? e.code : undefined });
@@ -61,7 +61,7 @@ function MalloryHold({ h }: { h: HoldView }) {
       <div className="hs-card-top">
         <Badge kind={badgeOf(h)} />
         <span className="num hs-strong">{fmtAmount(h.amount)} tUSD8</span>
-        <span className="hs-muted">from Alice, waiting</span>
+        <span className="hs-muted">from Alice{held ? ", waiting" : ""}</span>
       </div>
       {held && !a.plain && (
         <div className="hs-actions">
@@ -81,7 +81,8 @@ function MalloryHold({ h }: { h: HoldView }) {
           )}
           {a.txHash && (
             <span>
-              Failed tx: <TxLink hash={a.txHash} />
+              {a.status === "reverted" ? "Sent anyway: reverted on chain (BadCode). The money stayed in the contract." : `Sent anyway: ${a.status}.`}{" "}
+              <TxLink hash={a.txHash} label="failed tx" />
             </span>
           )}
         </div>

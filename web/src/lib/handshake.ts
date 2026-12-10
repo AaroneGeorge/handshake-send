@@ -217,7 +217,8 @@ export function parseAmount(s: string): bigint | null {
 
 export const sameAddr = (a?: string | null, b?: string | null) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
 
-export function shortAddr(a: string, head = 6, tail = 4): string {
+/** Wallet-style short form, "0x204…5B5": exactly what an address poisoner imitates. */
+export function shortAddr(a: string, head = 5, tail = 3): string {
   return a.length > head + tail + 2 ? `${a.slice(0, head)}…${a.slice(-tail)}` : a;
 }
 
@@ -248,12 +249,18 @@ export function diffSegments(a: string, b: string): AddrSegment[] {
   return out;
 }
 
-/** Same first 4 and last 4 hex characters but a different address: the poisoner's pattern. */
+/** Longer form for sentences that compare two lookalikes ("0x204027d8…3D362A1E4f25B5"). */
+export const longAddr = (a: string) => shortAddr(a, 10, 8);
+
+/**
+ * Same first 3 and last 3 hex characters (what wallets show: 0x204…5B5) but a different address: the poisoner's
+ * pattern. 4 + 4 matches are stronger lookalikes and are caught too.
+ */
 export function isLookalike(a: string, b: string): boolean {
   if (!isAddress(a) || !isAddress(b) || sameAddr(a, b)) return false;
   const x = a.toLowerCase().slice(2);
   const y = b.toLowerCase().slice(2);
-  return x.slice(0, 4) === y.slice(0, 4) && x.slice(-4) === y.slice(-4);
+  return x.slice(0, 3) === y.slice(0, 3) && x.slice(-3) === y.slice(-3);
 }
 
 export interface Contact {

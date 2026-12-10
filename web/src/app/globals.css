@@ -282,9 +282,9 @@ dl.faq dd { margin: 0; color: var(--text-2); line-height: 1.65; }
 .site-foot a { color: var(--text-muted); }
 
 /* ---------- Handshake Send demo ---------- */
-.hs-main { max-width: 1400px; margin: 0 auto; padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 14px; }
-.hs-intro h1 { font-size: clamp(22px, 2.6vw, 30px); }
-.hs-lede { margin-top: 6px; color: var(--text-muted); font-size: 15px; max-width: 95ch; }
+.hs-main { max-width: 1400px; margin: 0 auto; padding: 12px 20px 24px; display: flex; flex-direction: column; gap: 14px; }
+.hs-intro h1 { font-size: clamp(20px, 2.2vw, 26px); }
+.hs-lede { margin-top: 4px; color: var(--text-muted); font-size: 14px; max-width: 110ch; }
 .hs-lede em { color: var(--text); font-style: normal; font-weight: 600; }
 .hs-demo { display: flex; flex-direction: column; gap: 12px; }
 .hs-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
@@ -381,7 +381,8 @@ mark.hs-diff { padding: 0 1px; border-radius: 3px; font-weight: 700; }
 mark.hs-diff.bad { background: #5c1f25; color: #ffc9c9; }
 mark.hs-diff.warn { background: #5c3a14; color: #ffd9b8; }
 .hs-pair { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.25); }
-.hs-pair > div { display: flex; flex-direction: column; }
+.hs-pair > div { display: flex; flex-direction: column; min-width: 0; }
+.hs-pair .hs-addr { font-size: 11.5px; white-space: nowrap; overflow-wrap: normal; letter-spacing: -0.01em; }
 .hs-pair-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint); }
 
 .hs-chat { display: flex; flex-direction: column; gap: 6px; }

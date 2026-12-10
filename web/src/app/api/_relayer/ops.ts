@@ -102,7 +102,7 @@ export async function relayDeposit(p: HoldParams, codeCommit: Hex, auth: AuthSig
       functionName: "deposit",
       args: [p, codeCommit, auth],
       event: "Deposit",
-      label: (res) => ((res as [Hex, boolean] | undefined)?.[1] ? "Paid direct (trusted)" : "Held: first payment"),
+      label: (res) => ((res as [Hex, boolean] | undefined)?.[1] ? "Paid direct (trusted pair)" : "Held for the receiver"),
       holdId,
     });
     const direct = Boolean((r.result as [Hex, boolean] | undefined)?.[1]);

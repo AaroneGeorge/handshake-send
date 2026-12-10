@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Address, Hex } from "viem";
-import { acceptTypedData, deadlineIn, fmtAmount, sameAddr, shortAddr } from "@/lib/handshake";
+import { acceptTypedData, deadlineIn, fmtAmount, longAddr, sameAddr, shortAddr } from "@/lib/handshake";
 import { api, ApiError, type HoldView } from "@/lib/client/api";
 import { useDemo, useNow } from "@/lib/client/store";
 import { AddrPair, Badge, badgeOf, fmtDuration, TxLink } from "./ui";
@@ -174,7 +174,7 @@ export function ClaimView({ holdId, code, identity }: { holdId: Hex; code: Hex |
               <p className="hs-mismatch-q">Wrong wallet connected?</p>
               <div className="notice bad">
                 <strong>
-                  This payment is addressed to {shortAddr(hold.receiver)}, not your address {shortAddr(identity.address)}. Do not accept. Tell{" "}
+                  This payment is addressed to {longAddr(hold.receiver)}, not your address {longAddr(identity.address)}. Do not accept. Tell{" "}
                   {payerName} she used the wrong address.
                 </strong>
                 <AddrPair a={hold.receiver} aLabel="Payment is to" b={identity.address} bLabel={`Your address (${identity.name})`} />

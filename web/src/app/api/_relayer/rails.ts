@@ -20,7 +20,7 @@ import {
   serial,
   walletFor,
 } from "@/lib/server/chain";
-import { errorPlain, HOLD_STATE, shortAddr, tokenErrorPlain } from "@/lib/handshake";
+import { errorPlain, HOLD_STATE, longAddr, tokenErrorPlain } from "@/lib/handshake";
 
 /**
  * Relayer rails shared by every Handshake Send route. The relayer only ever builds calldata for deposit, accept,
@@ -153,7 +153,7 @@ export function decodeError(e: unknown, ctx: { receiver?: string; state?: string
     if (revert instanceof ContractFunctionRevertedError) {
       const name = revert.data?.errorName;
       if (name && name !== "Error") {
-        const receiver = ctx.receiver ? shortAddr(ctx.receiver) : undefined;
+        const receiver = ctx.receiver ? longAddr(ctx.receiver) : undefined;
         return { status: 422, code: name, plain: errorPlain(name, { ...ctx, receiver }) };
       }
       const reason = revert.reason ?? "";
