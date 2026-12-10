@@ -3,6 +3,7 @@ import { isAddress, parseAbiItem, parseSignature, type Address, type Hex } from 
 import { eip3009Abi } from "@aevum-kit/aevum";
 import { chain, deployBlock, publicClient, tokenAddress } from "@/lib/server/chain";
 import {
+  computeCommit,
   computeHoldId,
   computeNonce,
   DEMO_MAX_AMOUNT,
@@ -117,6 +118,10 @@ export async function relayAccept(holdId: Hex, code: Hex, deadline: bigint, sign
   if (prior) return prior;
   const hold = await readHold(holdId);
   assertHeld(hold);
+  // A reverted tx still publishes its calldata. Never broadcast a real pairing code unless simulation passed:
+  // a forced (unsimulated) accept is allowed only with a code that does NOT match the hold's commitment.
+  if (opts.force && computeCommit(holdId, code).toLowerCase() === hold.codeCommit.toLowerCase())
+    throw new Refusal("Refused: a forced accept may never carry the real pairing code (it would be public on chain).", 422, "ForceWithCode");
   return once(key, async () => {
     const r = await send({
       address: contract(),
@@ -252,5 +257,5 @@ export async function recentHolds(limit = 30): Promise<HoldView[]> {
   await scan();
   const items = [...known.values()].sort((a, b) => b.seenAt - a.seenAt).slice(0, limit);
   const views = await Promise.all(items.map(async (k) => holdView(k.holdId, await readHold(k.holdId))));
-  return views.sort((a, b) => b.createdAt - a.createdAt);
+  return views.filter((v) => v.state !== 0).sort((a, b) => b.createdAt - a.createdAt);
 }

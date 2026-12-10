@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, Inter_Tight, JetBrains_Mono } from "next/font/google";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { Header } from "@/components/Header";
 import { Providers } from "./providers";
@@ -21,6 +22,15 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <Providers>
           <Header />
           {children}
+          <footer className="site-foot">
+            <div className="shell">
+              <span>Handshake Send · QDay Aevum testnet · built on the Aevum Starter Kit (MIT)</span>
+              <nav aria-label="Footer">
+                <Link href="/docs">Docs</Link>
+                <Link href="/setup">Setup</Link>
+              </nav>
+            </div>
+          </footer>
         </Providers>
       </body>
     </html>

@@ -1,12 +1,19 @@
+import { DemoShell } from "@/components/hs/DemoShell";
+import { DemoProvider } from "@/lib/client/store";
+
 export default function Home() {
   return (
-    <main style={{ maxWidth: 720, margin: "64px auto", padding: "0 20px", lineHeight: 1.6 }}>
-      <h1>Handshake Send</h1>
-      <p>
-        Confirmation of Payee for stablecoins on Aevum testnet. The first payment to a new address is held until the
-        receiver proves they are the payee you meant; until then you can cancel, and it refunds itself on timeout.
-      </p>
-      <p>The live demo is being deployed. Check back shortly.</p>
+    <main className="hs-main">
+      <div className="hs-intro">
+        <h1>The first payment to a new address waits for a handshake.</h1>
+        <p className="hs-lede">
+          It is held until the receiver signs with that address&apos;s key <em>and</em> shows the pairing code from your claim link. A
+          lookalike address has the key, never the code. After one handshake, payments up to a cap go straight through for 30 days.
+        </p>
+      </div>
+      <DemoProvider>
+        <DemoShell />
+      </DemoProvider>
     </main>
   );
 }
