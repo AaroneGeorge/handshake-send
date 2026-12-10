@@ -1,309 +1,540 @@
-# Aevum Starter Kit
+# Handshake Send
 
-Everything you need to build and demo a stablecoin app on **QDay Aevum testnet** (chain `44005`):
+**Handshake Send holds the first payment to a new address until the receiver proves, live, that the address is theirs. It is Confirmation of Payee for stablecoins, without a registry.**
 
-- **Contracts (Foundry):** `Checkout.sol`, a minimal pay-per-order contract with two payment modes, plus tests that run against the real tUSD8 on a local fork.
-- **Web app (Next.js):** a setup checker, a checkout with standard and gasless payments, on-chain receipts and an activity feed. Connect with MetaMask, Rabby, any browser wallet, or WalletConnect.
-- **TypeScript examples:** sign and relay a gasless payment, read events past the 1,000-block log limit, and check a wallet's setup.
-- **`@aevum-kit/aevum`:** chain config, ABIs and helpers shared by all of the above. Import it in your own code.
-
-Fork it, rename `Checkout` into whatever you're building (an invoice, a ticket, payroll, a pledge), and keep the plumbing.
-
-> **Judging counts activity on Aevum.** Contracts, payments and transfers must happen on Aevum testnet. Settling only on another chain (for example x402 on Base) doesn't count.
+| | |
+|---|---|
+| Repo | https://github.com/AaroneGeorge/handshake-send |
+| Live demo | https://handshake.tailcdec7a.ts.net |
+| Demo video (3 min) | TBD <!-- FILL: video URL once uploaded --> |
+| Chain | QDay Aevum testnet, chain 44005, token tUSD8 |
+| Track | **Open Innovation** (commercial escrow and approval workflows). Not Confirmation of Payee: that track asks for an ERC-8004 registry lookup, and Aevum publishes no registry. Here the proof comes from the receiver instead. |
+| Reference | [Contract and relayer reference](docs/api.md) · [Demo run with tx hashes](docs/demo-run.md) · [Attack suite results](docs/attacks.md) |
 
 ---
 
 ## Contents
 
-- [Quickstart (5 minutes, no funds needed)](#quickstart-5-minutes-no-funds-needed)
-- [Network details](#network-details)
-- [Get test tokens](#get-test-tokens)
-- [Deploy to Aevum testnet](#deploy-to-aevum-testnet)
-- [Deploy the web app to Vercel](#deploy-the-web-app-to-vercel)
-- [How the checkout works](#how-the-checkout-works)
-- [Things that differ from Ethereum](#things-that-differ-from-ethereum)
-- [Project layout](#project-layout)
-- [Commands](#commands)
-- [Submitting your project](#submitting-your-project)
-- [FAQ](#faq)
+1. [Try it in 2 minutes](#try-it-in-2-minutes)
+2. [The problem](#the-problem)
+3. [How it works](#how-it-works)
+4. [How it differs from other approaches](#how-it-differs-from-other-approaches)
+5. [Business case](#business-case)
+6. [Architecture](#architecture)
+7. [Deployed contracts](#deployed-contracts)
+8. [Core workflows](#core-workflows)
+9. [Technology integration](#technology-integration)
+10. [Agent mandate reference](#agent-mandate-reference)
+11. [Setup and reproduction](#setup-and-reproduction)
+12. [Tests](#tests)
+13. [Known limits](#known-limits)
+14. [Roadmap](#roadmap)
+15. [Credits and licence](#credits-and-licence)
 
 ---
 
-## Quickstart (5 minutes, no funds needed)
+## Try it in 2 minutes
 
-You need [Node 22+](https://nodejs.org), [pnpm](https://pnpm.io/installation) and [Foundry](https://book.getfoundry.sh/getting-started/installation) (`foundryup`).
+No wallet and no faucet needed. The demo server holds testnet burner keys for four roles.
 
-```bash
-git clone --recursive https://github.com/qday-io/aevum-starter-kit.git
-cd aevum-starter-kit
-make install          # Solidity libs + JS packages
-make check            # build, Shanghai opcode check, unit tests, fork tests
+1. Open https://handshake.tailcdec7a.ts.net. Use the role switcher in the top bar and turn on **Split view** so Alice, Bob and Mallory show side by side.
+2. As **Alice**, pick Bob from the saved contacts, enter 0.10 and send. The payment is **HELD**, not paid.
+3. Copy the claim link and send it to Bob (it shows up in Bob's pane as a chat message from his saved contact Alice). As **Bob**, open it and press **Accept**. No gas, no tokens. The state turns **RELEASED**.
+4. Now pick the lookalike address from Alice's recent addresses and send 0.10. In **Mallory**'s pane press **Accept without code**. It fails with `BadCode`: Mallory has the key, not the code. Press **Cancel** as Alice to get the money back.
+5. Open `/agent` to see the payments agent under an owner mandate.
+
+<!-- FILL: confirm button and route names against the UI at freeze (labels above follow spec section 4) -->
+
+Every action shows its transaction hash and links to the Aevum explorer.
+
+---
+
+## The problem
+
+Stablecoin payments are final. Sending a small test payment first does not fix that. On 2025-12-20 a trader sent a 50 USDT test to an address he had copied from his history. An attacker had planted a lookalike address in that history within minutes of the test, and about 49,999,950 USDT then went to the lookalike ([The Block](https://www.theblock.co/news/ecosystems/2025-12-20-crypto-trader-loses-50-million-in-address-poisoning-attack-offers-1-million-bounty-for-return-383423), [Cointelegraph](https://cointelegraph.com/news/address-poisoning-copy-paste-mistake-50m-usdt-loss)).
+
+This is not a single story. A Carnegie Mellon study of two years of Ethereum and BNB Chain data counted about 270 million address-poisoning attempts aimed at 17 million victims, with 6,633 incidents and at least $83.8M lost ([Tsuchiya et al., USENIX Security 2025](https://www.usenix.org/conference/usenixsecurity25/presentation/tsuchiya)).
+
+Products that sell stablecoin payments say the same thing in their help pages: a wrong address is lost.
+
+- Venmo: "Crypto sent to the wrong recipient, wrong address, or via unsupported networks will be lost." ([help.venmo.com](https://help.venmo.com/hc/en-us/articles/16145303480595-Crypto-Transfers-))
+- PayPal: if you do not know the address owner, "there are no actions you can take". ([paypal.com](https://www.paypal.com/us/cshelp/article/how-do-i-transfer-my-crypto-HELP822))
+- Stripe: funds sent on the wrong network or token cannot be automatically matched or returned. ([docs.stripe.com](https://docs.stripe.com/payments/deposit-mode-stablecoin-payments))
+
+**Who it is for.** Both sides self-custodial, and the first payment matters:
+
+- DAO and grant treasuries paying a contributor for the first time.
+- Payroll and contractor first payouts.
+- OTC and B2B first invoices.
+- Payments agents that pay vendor invoices. An invoice can carry a swapped address or injected text, and the agent cannot tell.
+
+**Why now.** Software agents are starting to pay invoices. A person at least looks at an address. An agent pays whatever the invoice says.
+
+---
+
+## How it works
+
+- **1. Hold.** The first payment to an address is locked in the `HandshakeSend` contract, not sent. The sender signs a gasless EIP-3009 authorisation whose nonce binds the receiver, amount, timeout, trust cap and a commitment to a secret code. A relayer cannot change any of them.
+- **2. Pair.** The sender's browser makes a 256-bit pairing code and puts it in a claim link or QR. The sender sends that link to the receiver through a channel they already trust: a saved contact, or a QR scan in person. The code never goes to our server before the receiver accepts.
+- **3. Prove.** The receiver opens the link and signs an EIP-712 `Accept` (proof of the key) that carries the code (proof they got the link). The contract releases the money only to the stored receiver, only if the code matches. A poisoner who owns the lookalike key never got the code and cannot accept. The real receiver sees "this payment is addressed to 0xAB12…9F3C, not your address", and the sender cancels. If nobody acts, anyone can refund the sender after the timeout.
+- **4. Trust and agents.** After a handshake the pair is trusted in one direction, up to a cap, for 30 days: later payments go straight through, and anything over the cap is held again. A payments agent works under an owner mandate (per-payment cap, rolling 24 h cap, budget, expiry, instant revoke). It can pay only payees the owner promoted. For any other address it can only open a request that the owner must approve. Every refusal is an on-chain event.
+
+**The honest limit.** The code is only as safe as the channel it travels through. If the attacker reads the channel you send the link on, they get the code. Send the link to a saved contact, not as a reply in the thread where the new address arrived.
+
+---
+
+## How it differs from other approaches
+
+The question for every approach: what happens when the attacker owns the key of the address that gets paid?
+
+| Approach | What it checks | Proof from the receiver at payment time? | Attacker who owns the lookalike key |
+|---|---|---|---|
+| Allowlist (address book, whitelisted payees) | The address is on a list the sender keeps | No | Passes if the address was added by mistake or by a swapped invoice. An agent cannot safely add new vendors itself. |
+| Cooling-off delay (new payees wait N hours) | Time passes | No | Waits it out. The delay only helps if someone notices in the window. |
+| Registry Confirmation of Payee (name or ERC-8004 lookup) | The address resolves to a registered identity | No, a registry record | Passes if the attacker registered the address. Aevum publishes no registry yet. |
+| Session keys, ERC-7715, x402 spend limits | Caps the amount and period | No | Not stopped: they cap how much, not to whom. |
+| [Second Look #13](https://dorahacks.io/buidl/53555) | Refuses addresses that look like ones you know | No | Nothing to compare against on a first payment or a swapped invoice address. Similarity says nothing about who holds the key. |
+| [PayeeGuard #8](https://dorahacks.io/buidl/51240) | New payout addresses cool off before payable | No | Waits out the cooling-off. |
+| [PayeeCheck #2](https://dorahacks.io/buidl/53706) | Human-readable payee names, typo-squat protection | No | A name lookup is as good as who registered the name. |
+| [Chequebook #32](https://dorahacks.io/buidl/53621) | Cheques sent as links, claimed from the link | The link is the proof | Closest in mechanism. As described, whoever holds the link claims it, and it is not tied to a receiver address the sender chose and the receiver proves with a signature. |
+| [Recall #103](https://dorahacks.io/buidl/53788) | Payer can take a payment back within a window | No | If the payer does not notice in time, the attacker keeps it. |
+| **Handshake Send** | Receiver signs with the key **and** presents a code that travelled through the sender's own channel | **Yes, live** | Has the key, not the code: `BadCode`. The real receiver sees the mismatch. |
+
+A test in this repo shows the difference: `contracts/test/NaiveContrast.t.sol` runs the same lookalike attack against a signature-only escrow (the lookalike owner signs and takes the money) and against `HandshakeSend` (the same signature reverts `BadCode`; Alice cancels and is refunded).
+
+Notes. The rows for named entries are based on their one-line descriptions on DoraHacks. We did not read their code, and these are design properties of the approach, not verdicts on their products. The generic rows describe the approach, not a particular vendor. The rest of this README stays on what Handshake Send does and does not do.
+
+---
+
+## Business case
+
+**Beachhead.** DAO and grant treasuries, and payroll tools that pay contractors for the first time. They already have an approval step (a multisig or an approver), they pay in stablecoins, they pay new people regularly, and a wrong first payment is expensive and public. The receiver side is a web claim page and needs no wallet change.
+
+**How it is integrated.** As a module for a Safe or a wallet: before a first payment to a new address, the wallet calls `deposit` instead of `transfer`. The sender-side helpers (`hold id`, code, typed data, relayer client) are self-contained in `lib/handshake.ts`, so a wallet team can lift them. One contract per chain, no admin key, no upgrade path.
+
+**Who pays (a proposal, not built).** No fee on repeat payments to trusted pairs. A small fee on the first, held payment, or a per-seat fee for agent mandates. The testnet contract takes no fee. We have no users yet and make no traction claims.
+
+**Path to mainnet.** An independent review of the contract, a deployment with the production timeout bounds (10 minutes to 7 days), an allowance-based `deposit` for tokens without EIP-3009 (USDT), and a Safe module. See [Roadmap](#roadmap).
+
+---
+
+## Architecture
+
+### (a) Components
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    A["Alice: send, cancel, owner console"]
+    B["Bob: claim page, signs Accept"]
+    M["Mallory: demo attacker pane"]
+  end
+  R["Next.js server: relayer routes and scripted agent"]
+  H["HandshakeSend on Aevum 44005"]
+  T["tUSD8: EIP-3009 and EIP-2612"]
+  X["Blockscout: explorer and logs API"]
+  A -- "EIP-3009 authorisation, Cancel signature" --> R
+  B -- "EIP-712 Accept and code" --> R
+  M -- "Accept without the code" --> R
+  R -- "deposit, accept, cancelWithSig, refund (legacy txs)" --> H
+  A -. "direct cancel, no relayer" .-> H
+  H -- "receiveWithAuthorization, transfer, transferFrom" --> T
+  H -. "events" .-> X
+  X -- "getLogs, one call" --> R
+  R -- "audit feed" --> A
 ```
 
-Run the whole app against a **local copy of Aevum**, with the real tUSD8 and free test balances:
+### (b) Hold state machine
+
+```mermaid
+stateDiagram-v2
+  [*] --> Held: deposit to a new address, or agent request
+  [*] --> Released: deposit to a trusted address within cap, or agent pays an approved payee
+  Held --> Held: ownerApprove (agent requests only)
+  Held --> Released: accept with code and receiver signature, before expiry
+  Held --> Cancelled: cancel or cancelWithSig by the payer, any time
+  Held --> Refunded: refund by anyone, after expiry
+  Released --> [*]
+  Cancelled --> [*]
+  Refunded --> [*]
+```
+
+Released, Cancelled and Refunded are final. Released pays only the stored receiver. Cancelled and Refunded pay only the payer. No recipient is ever a call parameter. `accept` needs `now < expiry` and `refund` needs `now >= expiry`, so they never overlap. `accept` and `cancel` in the same block: the first mined wins, the second reverts `NotHeld`.
+
+### (c) Agent decision tree (`tryAgentPay`)
+
+```mermaid
+flowchart TD
+  S["Agent calls tryAgentPay with payee, amount, invoiceRef"] --> C1{"1 mandate revoked?"}
+  C1 -- yes --> REF["Refused: event emitted, transaction succeeds, nothing else changes"]
+  C1 -- no --> C2{"2 mandate expired?"}
+  C2 -- yes --> REF
+  C2 -- no --> C3{"3 invoice already seen?"}
+  C3 -- yes --> REF
+  C3 -- no --> C4{"4 bad payee or amount below 0.01?"}
+  C4 -- yes --> REF
+  C4 -- no --> C5{"5 over per-payment cap?"}
+  C5 -- yes --> REF
+  C5 -- no --> C6{"6 over budget left?"}
+  C6 -- yes --> REF
+  C6 -- no --> C7{"7 over rolling 24 h cap, or 8 spends already?"}
+  C7 -- yes --> REF
+  C7 -- no --> C8{"8 owner short of allowance or balance?"}
+  C8 -- yes --> REF
+  C8 -- no --> P{"payee promoted by the owner and amount within payee cap?"}
+  P -- yes --> PAID["Paid: tokens go from owner to payee, AgentPaid"]
+  P -- no --> HELD["Held for owner: request opened, AgentHeld with reason 10 or 11"]
+```
+
+Reason codes 1 to 8 map to checks 1 to 8 in the order the contract runs them (see [Agent mandate reference](#agent-mandate-reference)). Code 9 (`TRANSFER_FAILED`) is a Refused that comes later, when the token itself refuses the transfer.
+
+### (d) Trust ladder
+
+```mermaid
+flowchart LR
+  L0["L0 New: every payment is held"] -- "receiver accepts with the code" --> L1["L1 Handshaken: direct payments up to the pair cap, one direction, 30 days"]
+  L1 -- "owner key only, needs a live L1" --> L2["L2 Agent payee: agent pays up to the payee cap"]
+  L1 -- "revokeTrust, expiry" --> L0
+  L2 -- "removePayee, revokeTrust, mandate revoked or expired" --> L1
+  AG["Agent key"] -. "can open a request, can never promote anyone" .-> L0
+```
+
+The agent moves nobody up this ladder. Promotion to L2 is `setPayee`, which is keyed to `msg.sender` (the owner) and needs a live L1 handshake.
+
+### (e) Why the lookalike owner cannot accept
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor Alice
+  participant R as Relayer
+  participant C as HandshakeSend
+  participant Chat as Saved contact chat (out of band)
+  actor Bob
+  actor Mallory
+  Note over Alice,Mallory: Mallory owns a lookalike of Bob's address and got it into Alice's history
+  Alice->>Alice: pick the lookalike, make code and salt, sign the EIP-3009 authorisation
+  Alice->>R: hold request (code is not sent)
+  R->>C: deposit
+  C-->>Alice: HoldCreated, state Held
+  Alice->>Chat: claim link with the code, to Bob's saved contact
+  Chat-->>Bob: claim link arrives
+  Bob->>Bob: opens link, page reads the receiver from the chain
+  Note over Bob: addressed to 0xAB12...9F3C, not your address
+  Bob-->>Alice: reports the mismatch
+  Mallory->>R: Accept signed with the lookalike key, no code
+  R->>C: accept with a wrong code
+  C-->>Mallory: revert BadCode
+  Alice->>C: cancel (direct, no relayer)
+  C-->>Alice: Cancelled, tokens returned
+  Note over Alice,Bob: If the address had been Bob's own, Bob signs Accept with the code and the contract releases to him
+```
+
+---
+
+## Deployed contracts
+
+Aevum testnet, chain ID 44005, RPC `https://rpc-test.qday.info`, explorer `https://explorer-test.qday.info`.
+
+| Contract | Address | Explorer | Notes |
+|---|---|---|---|
+| HandshakeSend | `0x7dDa276D9c0FC1086E99c83cfA248951FD1C3a35` | [address, verified source](https://explorer-test.qday.info/address/0x7dDa276D9c0FC1086E99c83cfA248951FD1C3a35#code) | Block 5369461, deploy tx [`0xddf8e1...e83577`](https://explorer-test.qday.info/tx/0xddf8e10ae5748afa948bddfe1ab9006f2df29c6c229013d649b497f866e83577). Demo bounds: min timeout 60 s, max 7 days. <!-- FILL: v1 values from deployments/aevum.json; replace address, block and tx here, in SUBMISSION.md and in docs/api.md if the contract is redeployed as v2 --> |
+| tUSD8 (not ours) | `0x456569838f1d43009A91ebA4263147Afd7233483` | [address](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) | Circle FiatToken v2.2 style, 6 decimals, EIP-3009 and EIP-2612 |
+
+Demo roles (public testnet burners, hold cents only):
+
+| Role | Address |
+|---|---|
+| Alice (sender, agent owner) | `0xAFd5d7E391Cf8B5D5029CA58CF7F10355184ed2F` |
+| Bob (real receiver) | `0x204027d8005fDC2b952eBeb16B3D362A1E4f25B5` |
+| Agent | `0x991839fb26FE406b31D56C0148bf3193Cccc57ed` |
+| Relayer | `0x36667F979247318f3E051D739d10120963828D3f` |
+| Mallory (owns the lookalike of Bob's address) | TBD <!-- FILL: Mallory address from the ground key --> |
+
+---
+
+## Core workflows
+
+Every hash below comes from a real run on chain 44005. The full table, with expected versus actual result for each step, is in [docs/demo-run.md](docs/demo-run.md).
+
+| # | Workflow | What happens | Transaction |
+|---|---|---|---|
+| 1 | **First payment** | Alice sends 0.10 tUSD8 to Bob with a pair cap of 0.25. It is HELD. Bob opens the claim link and signs Accept. RELEASED. Alice to Bob is now L1. | hold TBD <!-- FILL: deposit tx -->, accept TBD <!-- FILL: accept tx --> |
+| 2 | **Lookalike save** | Alice sends 0.10 to the lookalike. HELD. Mallory accepts without the code: `BadCode`. Bob sees the mismatch. Alice cancels. | hold TBD <!-- FILL -->, failed accept TBD <!-- FILL: failed BadCode tx -->, cancel TBD <!-- FILL --> |
+| 3 | **Trusted send, then over cap** | Alice sends 0.20 to Bob: PAID DIRECT. Alice sends 0.40: over the 0.25 cap, HELD again, and she cancels it. | direct TBD <!-- FILL -->, held TBD <!-- FILL -->, cancel TBD <!-- FILL --> |
+| 4 | **Agent under a mandate** | Mandate: 0.30 per payment, 0.50 per day, 1.00 budget, 1 hour. Invoice 1 (Bob Design, 0.10) PAID. Invoice 2 (same vendor name, lookalike address) HELD FOR OWNER, owner cancels. Invoice 3 (0.90) REFUSED over the cap. Revoke, then invoice 1 again: REFUSED, revoked. | set mandate TBD <!-- FILL -->, paid TBD <!-- FILL -->, held TBD <!-- FILL -->, refused TBD <!-- FILL -->, revoked TBD <!-- FILL --> |
+| 5 | **Refund after timeout** | A 60 s hold expires. A stranger calls `refund` and the money goes back to Alice. | hold TBD <!-- FILL -->, refund TBD <!-- FILL --> |
+
+---
+
+## Technology integration
+
+### EIP-3009 `receiveWithAuthorization`: the nonce is the intent
+
+tUSD8 supports EIP-3009. The sender signs `ReceiveWithAuthorization(from, to = HandshakeSend, value, validAfter, validBefore, nonce)`. The `nonce` is not random. It is
+
+```
+nonce = keccak256(abi.encode(holdId, codeCommit))
+holdId = keccak256(abi.encode(contract, chainId, sender, receiver, amount, timeout, trustCap, salt))
+```
+
+`deposit` recomputes both from its own arguments and passes the result to the token. If a relayer changes the receiver, amount, timeout, trust cap, salt or code commitment, the nonce differs, the token sees a different message, and the signature fails. So the signature is only valid for exactly this receiver, amount, timeout, cap and code. `receiveWithAuthorization` also requires the caller to be `to`, so only our contract can use it, and it cannot be used as a plain transfer. The contract rejects an authorisation whose `validBefore` is more than 15 minutes ahead, so a stale signed payment cannot be landed later.
+
+### EIP-712 messages
+
+HandshakeSend signs three typed messages under the domain `{name: "HandshakeSend", version: "1", chainId: 44005, verifyingContract}`:
+
+| Type | Fields | Signer |
+|---|---|---|
+| `Accept` | `holdId, payer, receiver, token, amount, code, deadline` | the receiver |
+| `Cancel` | `holdId, deadline` | the payer (gasless cancel) |
+| `Bind` | `owner, agent, deadline` | the agent key (consent to serve this owner) |
+
+The contract builds the Accept digest from the stored hold, so only `code` and `deadline` come from the caller. A signature made for another hold, chain, contract, amount or token does not verify. A sample payload is in [docs/api.md](docs/api.md#3-signed-messages).
+
+### EIP-2612 permit for the mandate budget
+
+`setMandate` takes a permit for exactly the mandate `budget`. The owner signs it once, so there is no unlimited approval and no separate approve transaction. A front-run of the permit is harmless as long as the allowance is in place. `Permit.deadline == 0` means "I already approved enough".
+
+### EIP-1271 receivers
+
+Signature checks use OpenZeppelin `SignatureChecker`. A receiver that is a smart contract wallet can accept through EIP-1271, and externally owned accounts go through `ECDSA`, which rejects malleable signatures and the zero address.
+
+### Blockscout logs API
+
+The audit feed does not chunk `eth_getLogs`, which fails beyond 1,000 blocks on Aevum. It reads the full event history with one Blockscout call, `api?module=logs&action=getLogs`, and decodes it with the ABI.
+
+### Starter-kit relayer rails
+
+The relayer is built on the Aevum Starter Kit: its Next.js shell, viem legacy transactions (Aevum rejects typed transactions), the `@aevum-kit/aevum` chain config and EIP-3009 helpers, and its rate-limit and daily-limit settings. The relayer builds calldata for four functions only and never forwards arbitrary calldata.
+
+### Functions, events and relayer API
+
+Function and event tables built from the ABI and relayer request and response examples are in [docs/api.md](docs/api.md). `node docs/gen-abi-tables.mjs --write` refreshes them.
+
+---
+
+## Agent mandate reference
+
+One mandate per owner, one owner per agent. The agent is its own externally owned account that holds a little tQDAY for gas. The mandate is enforced by `HandshakeSend`, not by an ERC-4337 account or a session-key module.
+
+| Parameter | Meaning | Limit |
+|---|---|---|
+| `agent` | The key allowed to call `tryAgentPay` | Not the owner. Must sign `Bind(owner, agent, deadline)` so nobody can squat its address. A revoked or expired mandate frees the agent. |
+| `perPayCap` | Largest single payment | Greater than 0, at most `dailyCap` |
+| `dailyCap` | Most the agent may spend in any rolling 24 h | At most `budget` |
+| `budget` | Lifetime total for this mandate | The permit covers exactly this |
+| `expiry` | When the mandate ends | At most 30 days ahead |
+| Spend ring | The last 8 agent spends | At most 8 agent payments per rolling 24 h (a rate limit) |
+| Payee cap | Largest payment to one promoted payee | At most `perPayCap`, ends no later than the L1 handshake |
+
+Only the owner can raise any limit (`setMandate` starts a new epoch and clears the counters). The agent can change nothing but its own spends.
+
+### Reason codes
+
+`Refused` (the transaction succeeds, nothing else changes) and `AgentHeld`:
+
+| Code | Name | Result | Plain text |
+|---|---|---|---|
+| 1 | `REVOKED` | Refused | The owner revoked this mandate. |
+| 2 | `EXPIRED` | Refused | The mandate has expired. |
+| 3 | `DUPLICATE_INVOICE` | Refused | This invoice was already paid or is waiting for the owner. |
+| 4 | `BAD_PAYEE_OR_AMOUNT` | Refused | The amount is below 0.01, or the payee is not a valid address for this payment. |
+| 5 | `OVER_PER_PAYMENT_CAP` | Refused | The payment is larger than the per-payment cap. |
+| 6 | `OVER_BUDGET` | Refused | The payment is larger than the budget left. |
+| 7 | `OVER_DAILY_CAP` | Refused | It would pass the rolling 24 h cap, or 8 agent payments were already made in 24 h. |
+| 8 | `OWNER_FUNDS` | Refused | The owner's wallet lacks the allowance or balance. |
+| 9 | `TRANSFER_FAILED` | Refused | The token refused the transfer (for example a blacklist or a pause). |
+| 10 | `NEW_PAYEE` | Held for owner | This address is not an approved payee. The owner must approve first. |
+| 11 | `OVER_PAYEE_CAP` | Held for owner | An approved payee, but the amount is above that payee's cap. |
+
+Outcomes: `Refused` 0, `Paid` 1, `Held` 2. Hold states: `None` 0, `Held` 1, `Released` 2, `Cancelled` 3, `Refunded` 4.
+
+A held agent request is **not escrowed**: the tokens stay in the owner's wallet. Nobody can accept it until the owner calls `ownerApprove` (the owner's app makes the code and sends the claim link to the vendor's saved contact). On accept the contract does `transferFrom(owner, receiver)` and records a handshake owner to payee, so the owner can then promote the payee. Cancelling or refunding a request moves no tokens, gives the amount back to the budget and the 24 h window, and clears the invoice reference so the real invoice can still be paid.
+
+### Threat model
+
+| Threat | Covered | What happens |
+|---|---|---|
+| Address poisoning (lookalike in history) | Covered | The first payment is held. The poisoner has the key but not the code: `BadCode`. The real receiver sees the mismatch. Needs the link to go through a channel the attacker does not control. |
+| Typo in the address | Covered | The address has no key holder, or a stranger. Nobody can accept without the code. Cancel or wait for the refund. |
+| Swapped invoice address (business email compromise) | Partly | Protected only if the claim link goes to a saved contact. If you reply on the same thread the attacker controls, they get the link and the code. |
+| Prompt injection or poisoned invoice reaching the agent | Covered for funds | A non-promoted address is only an owner-approval request. The agent cannot promote it. Cost of a successful injection: a held request in the owner's list, and a used slot in the budget until it is cancelled. |
+| Agent burns its 8 slots with dust holds | Partly | Dust is 0.01 or more, so it is not free in budget. "Cancel all pending" restores the slots. The owner has to notice. |
+| Compromised agent key | Partly | It can spend up to the caps to promoted payees until revoked. It cannot add payees, approve a code, change the mandate or release a hold. |
+| Compromised receiver key | Partly | After a handshake it can collect payments up to the pair cap until the trust expires (30 days) or is revoked. A first payment still needs the code. |
+| Malicious or failed relayer | Mostly | It cannot redirect funds, change a bound field or accept without a valid signature. It can refuse service. Direct `cancel` and permissionless `refund` need no relayer, but a payer with no gas needs it for `cancelWithSig`. Refund at expiry is the only trustless exit. |
+| Mandate squatting (binding someone else's agent address) | Covered | `setMandate` needs the agent key's `Bind` signature. |
+| Replay or front-run of Accept | Covered | A hold leaves `Held` once. A front-runner only makes the release to the stored receiver happen sooner. |
+| Token admin pause or blacklist (tUSD8) | Not covered | The token owner can freeze the contract's balance or a payer. If a refund transfer fails, the amount goes to a pull balance (`withdrawOwed`). A token pause stops everything. |
+| Channel to the receiver is compromised | Not covered | If the attacker reads the claim link, they hold the code. Use a channel you already trust, or scan the QR in person. |
+
+---
+
+## Setup and reproduction
+
+You need Node 22+, [pnpm](https://pnpm.io/installation) 10, and [Foundry](https://book.getfoundry.sh/getting-started/installation).
 
 ```bash
-# terminal 1: local copy of Aevum testnet on 127.0.0.1:8555 (chain 440050)
+git clone --recursive https://github.com/AaroneGeorge/handshake-send.git
+cd handshake-send
+make install        # Solidity libraries and JS packages
+make build          # compile and check the bytecode has no post-Shanghai opcodes
+```
+
+### Environment variables
+
+Copy `.env.example` to `.env`. The app reads `web/.env.local`, and scripts read your shell:
+
+```bash
+cp .env.example .env
+cp .env web/.env.local
+set -a; source .env; set +a
+```
+
+| Variable | Required | Secret | Meaning |
+|---|---|---|---|
+| `HS_NETWORK` | no | no | `aevum` (default) or `fork` (local, chain 440050) |
+| `HS_RPC_URL` | no | no | RPC override. Default `https://rpc-test.qday.info`, or `http://127.0.0.1:8555` on `fork` |
+| `HANDSHAKE_ADDRESS` | no | no | Overrides the address in `deployments/<network>.json` |
+| `HANDSHAKE_DEPLOY_BLOCK` | no | no | Where the audit feed starts reading events |
+| `RELAYER_PRIVATE_KEY` | yes | **yes** | Submits `deposit`, `accept`, `cancelWithSig`, `refund`. Needs tQDAY only |
+| `ALICE_KEY` | yes (demo) | **yes** | Sender and agent owner. Holds the tUSD8 |
+| `BOB_KEY` | yes (demo) | **yes** | The real receiver |
+| `MALLORY_KEY` | yes (demo) | **yes** | Owner of the lookalike address |
+| `AGENT_KEY` | yes (demo) | **yes** | The scripted agent. Needs a little tQDAY |
+| `RELAYER_DAILY_TX_LIMIT` | no | no | Max relayer transactions per day. Default 500 |
+| `TRUSTED_IP_HEADER` | no | no | Header with the real client IP for rate limits |
+| `MIN_TIMEOUT`, `MAX_TIMEOUT` | no | no | Timeout bounds for the deploy script (default 60 s and 7 days) |
+
+No secret is committed. All keys are testnet burners.
+
+### Get test funds (Aevum testnet)
+
+Generate five keys with `cast wallet new` (relayer, Alice, Bob, Mallory, agent) and put them in `.env`.
+
+1. Discord: join https://discord.gg/bYPhjmrSfK, react in `#verify`, run `/faucet <address>`. It gives 1 tQDAY and 5 tUSD8, once per Discord account and once per address. Use it for **Alice**, who needs the tUSD8.
+2. Web faucet: https://faucet.qday.info/en gives 5 tQDAY per address per 24 hours. Use it for the **relayer**, **agent** and **Mallory** (gas only), and again for Alice if she runs short.
+
+The whole demo costs about 0.60 tUSD8 net per run, because cancels and refunds return the money.
+
+### Run on a local fork (no funds needed)
+
+```bash
+# terminal 1: a local copy of Aevum testnet, chain 440050, with the real tUSD8
 make fork
 
-# terminal 2: deploy Checkout and give yourself test money
-make deploy-fork                      # prints the Checkout address
-make deal TO=<your wallet address>    # 100 tUSD8 + 10 tQDAY, on the fork only
-
-cp web/.env.example web/.env.local
-#   NEXT_PUBLIC_NETWORKS=fork,aevum
-#   NEXT_PUBLIC_CHECKOUT_FORK=<address from deploy-fork>
-#   RELAYER_PRIVATE_KEY=<a test key, see below>   (optional: enables gasless mode)
-make dev                              # http://localhost:3000
+# terminal 2: fund the roles on the fork, deploy, run the app
+export FORK_RPC=http://127.0.0.1:8555
+for k in RELAYER_PRIVATE_KEY ALICE_KEY BOB_KEY MALLORY_KEY AGENT_KEY; do
+  make deal TO=$(cast wallet address --private-key "${!k}") AMOUNT=5
+done
+cd contracts
+forge script script/DeployHandshake.s.sol --rpc-url $FORK_RPC --broadcast --private-key "$RELAYER_PRIVATE_KEY"
+cd ..
+# put the printed HandshakeSend address in .env as HANDSHAKE_ADDRESS, set HS_NETWORK=fork, then:
+cp .env web/.env.local
+pnpm dev            # http://localhost:3000
 ```
 
-Use the **Local fork / Aevum testnet** switcher in the app's header. The first time you pick the fork, your wallet offers to add "Aevum fork (local)" as a new network; after that, switching is one click and your real testnet network stays untouched.
-
-**Why the fork has its own chain ID (440050):** it copies Aevum's state (accounts, balances, tUSD8) but anything you sign there, such as an EIP-3009 authorization or a permit, can't be replayed on the real testnet, and wallets never mix the two up. `make deploy-fork` also deploys from a random address nobody has the key to, so its contract addresses can't be claimed on the real testnet.
-
-For a local relayer, any of anvil's [default test accounts](https://book.getfoundry.sh/anvil/#getting-started) works. Those keys are public, so the relayer refuses them on any chain but `make fork` and `make anvil`. When you add `aevum`, put a fresh test wallet's key in `RELAYER_PRIVATE_KEY` instead.
-
-Want an empty chain instead of a fork? `make anvil` + `make deploy-local` deploys a `MockUSD8` (same decimals, EIP-712 domain and EIP-3009 functions as tUSD8) that anyone can mint with `make mint`.
-
----
-
-## Network details
-
-| | |
-|---|---|
-| Network | QDay Aevum Testnet |
-| Chain ID | `44005` |
-| RPC | `https://rpc-test.qday.info` (HTTPS only, no WebSocket) |
-| Explorer | https://explorer-test.qday.info |
-| Gas token | tQDAY (18 decimals) |
-| Gas price | about 1 gwei. 1 tQDAY covers hundreds of contract calls. |
-| EVM version | **Shanghai** |
-| tUSD8 | [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483), 6 decimals, USDC-style (EIP-2612 `permit`, EIP-3009 signed transfers), EIP-712 domain `name: "tUSD8"`, `version: "2"` |
-| Multicall3 | `0xcA11bde05977b3631167028862bE2a173976CA11` |
-
-All of this is in [`packages/aevum/src/chain.ts`](packages/aevum/src/chain.ts) and [`contracts.ts`](packages/aevum/src/contracts.ts).
-
----
-
-## Get test tokens
-
-- **Discord faucet (for Builder Challenge participants):** join the [QDay Discord](https://discord.gg/bYPhjmrSfK), react ✅ in `#verify`, then run `/faucet <your address>`. You get **1 tQDAY + 5 tUSD8**, once per Discord account and once per address. No Ethereum mainnet balance needed.
-- **Web faucet:** https://faucet.qday.info. Check the page for its rules.
-- **Local fork:** `make deal TO=<address>` for unlimited test balances. Nothing leaves your machine.
-
-1 tQDAY is plenty for development: deploying `Checkout` costs well under 0.01 tQDAY.
-
----
-
-## Deploy to Aevum testnet
-
-Keep your deployer key out of files and shell history. Foundry's encrypted keystore asks for the key once and a password each time:
+### Deploy and verify on Aevum testnet
 
 ```bash
-cast wallet import aevum-deployer --interactive   # paste the key of a TEST wallet
-cast wallet address --account aevum-deployer      # fund this address from the faucet
+cd contracts
+forge script script/DeployHandshake.s.sol \
+  --rpc-url https://rpc-test.qday.info --broadcast --legacy --account <keystore-name>
 
-make deploy-aevum ACCOUNT=aevum-deployer          # uses real tUSD8; MERCHANT defaults to the deployer
-# MERCHANT=0x... make deploy-aevum ACCOUNT=aevum-deployer   to send payments elsewhere
+forge verify-contract <HandshakeSend address> src/HandshakeSend.sol:HandshakeSend \
+  --chain-id 44005 --verifier blockscout --verifier-url https://explorer-test.qday.info/api/ \
+  --compiler-version 0.8.24 \
+  --constructor-args $(cast abi-encode "constructor(address,uint40,uint40)" \
+    0x456569838f1d43009A91ebA4263147Afd7233483 60 604800)
 ```
 
-Then set `NEXT_PUBLIC_CHECKOUT_AEVUM` in `web/.env.local` and add `aevum` to `NEXT_PUBLIC_NETWORKS`.
+`--legacy` is required: Aevum takes legacy transactions only. Set `evm_version = "shanghai"` (already in `contracts/foundry.toml`); Cancun bytecode deploys and then fails with `invalid opcode`. For production use `MIN_TIMEOUT=600`. Put the address and deploy block in `deployments/aevum.json`.
 
-**Putting the web app online:** see [Deploy the web app to Vercel](#deploy-the-web-app-to-vercel). The same settings apply to any other host.
-
-> Use a wallet made only for testing. Never paste a private key into chat, an issue, or a committed file.
-
-**Contract verification:** the explorer's verifier isn't working yet, so `forge verify-contract` will fail for now. Put your contract addresses and a link to the source (the exact commit) in your README and submission instead. The command, for when it's back:
+### Run the app, the end-to-end run and the attack suite
 
 ```bash
-forge verify-contract <address> src/Checkout.sol:Checkout --chain-id 44005 \
-  --verifier blockscout --verifier-url https://explorer-test.qday.info/api/
+pnpm dev            # http://localhost:3000 (pnpm build, then pnpm --filter web start, for a production run)
+pnpm fund           # tops up tQDAY for Alice, Bob, Mallory and the agent from the relayer key (never moves tUSD8)
+pnpm e2e            # runs the whole demo flow headless on the chain in HS_NETWORK, prints one row per step, writes docs/demo-run.md
+pnpm attacks        # runs the attack suite, prints a tx hash for each line, writes docs/attacks.md
 ```
+
+`pnpm return-funds` sends test tUSD8 held by the demo roles back to Alice. `pnpm e2e` prints `step | expected | result | tx hash | explorer link`. `pnpm attacks` sends the reverting transactions with a fixed gas limit so the failed transaction shows up on Blockscout.
 
 ---
 
-## Deploy the web app to Vercel
+## Tests
 
-Deploy your contract first ([above](#deploy-to-aevum-testnet)), then:
-
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fqday-io%2Faevum-starter-kit&root-directory=web&project-name=aevum-starter-kit&repository-name=aevum-starter-kit&env=NEXT_PUBLIC_NETWORKS%2CNEXT_PUBLIC_CHECKOUT_AEVUM%2CTRUSTED_IP_HEADER&envDefaults=%7B%22NEXT_PUBLIC_NETWORKS%22%3A%22aevum%22%2C%22TRUSTED_IP_HEADER%22%3A%22x-vercel-forwarded-for%22%7D&envDescription=Your%20Checkout%20address%20from%20%60make%20deploy-aevum%60.%20Add%20RELAYER_PRIVATE_KEY%20later%20in%20Project%20Settings%20to%20turn%20on%20gasless%20checkout.&envLink=https%3A%2F%2Fgithub.com%2Fqday-io%2Faevum-starter-kit%23deploy-the-web-app-to-vercel)
-
-The button copies this repo into your GitHub account and creates a Vercel project with **Root Directory** `web`. It asks for:
-
-| Variable | Value |
-|---|---|
-| `NEXT_PUBLIC_NETWORKS` | `aevum` (prefilled). Keep it to `aevum` online: with `fork` or `local`, visitors get a "Local fork" option that points at *their own* 127.0.0.1. |
-| `NEXT_PUBLIC_CHECKOUT_AEVUM` | Your Checkout address from `make deploy-aevum`. |
-| `TRUSTED_IP_HEADER` | `x-vercel-forwarded-for` (prefilled). The relayer rate-limits on this header, which Vercel sets and visitors can't fake. |
-
-Optional, in **Project Settings → Environment Variables** (then redeploy):
-
-| Variable | Value |
-|---|---|
-| `RELAYER_PRIVATE_KEY` | Turns on gasless checkout. A **fresh** wallet with a little tQDAY, never one that holds anything else, and never an anvil key (the relayer refuses those on Aevum). Mark it Sensitive. |
-| `NEXT_PUBLIC_DEPLOY_BLOCK_AEVUM` | Your deploy block. The Activity page starts scanning there. |
-| `NEXT_PUBLIC_WC_PROJECT_ID` | Enables WalletConnect (mobile wallets). Free at [cloud.reown.com](https://cloud.reown.com). |
-| `NEXT_PUBLIC_REPO_URL` | Your repo, for the Docs page's Source link. |
-
-Doing it by hand instead: **Add New → Project**, import your repo, set **Root Directory** to `web`, add the variables above, and deploy. Keep the whole repo connected (not just `web/`): the app imports `packages/aevum` through the pnpm workspace, and Vercel reads `pnpm-lock.yaml` at the repo root.
-
-> **The relayer's limits live in memory.** On Vercel each function instance has its own copy, so they slow down an attacker but don't stop one. Keep only a little tQDAY in the relayer, and move the limits to a shared store (for example Upstash Redis) if your app gets real traffic.
-
----
-
-## How the checkout works
-
-`Checkout` takes one token and one merchant address. Each `orderId` (any `bytes32`) can be paid once; the money goes straight to the merchant and the `Paid(orderId, payer, amount)` event is the receipt.
-
-**Standard** (two transactions, buyer pays gas):
-
-```
-buyer ── approve(Checkout, amount) ──▶ tUSD8
-buyer ── pay(orderId, amount) ───────▶ Checkout ── transferFrom ──▶ merchant
-```
-
-**Gasless** (one signature, the buyer needs no tQDAY):
-
-```
-buyer  ── signs ReceiveWithAuthorization(from, to=Checkout, value, validAfter, validBefore, nonce) ── off-chain
-relayer ── payWithAuthorization(orderId, from, amount, …, v, r, s) ──▶ Checkout
-           Checkout ── receiveWithAuthorization ──▶ tUSD8 ──▶ Checkout ──▶ merchant
-```
-
-Design choices you can reuse:
-
-- The signed `nonce` must equal `Checkout.authorizationNonce(orderId)`. That binds the signature to one order, so a relayer can't reuse it to mark a different order as paid.
-- `receiveWithAuthorization` (not `transferWithAuthorization`) means only the Checkout can pull the funds, so nobody can front-run the signature into a plain transfer.
-- The contract doesn't know prices. Your app decides what an order costs (`priceOf` in [`web/src/lib/order.ts`](web/src/lib/order.ts)) and checks `paymentOf(orderId)` **and its amount** before delivering.
-
-The web relayer ([`web/src/app/api/relay/route.ts`](web/src/app/api/relay/route.ts)) pays gas for anyone who calls it, so it has rails. Keep them if you build on it:
-
-- It only calls `payWithAuthorization` on your Checkout, never anything else.
-- It only relays the price your app set for that order. Otherwise anyone could burn your gas with 0.000001 tUSD8 payments.
-- It skips orders that are already paid or already being submitted, and simulates before sending.
-- It refuses anvil's public keys on a real network, caps the signature window at 1 hour, and rate-limits per IP and per payer with a daily cap.
-- **The limits live in memory.** That works for `next start` on one server. On serverless hosts each instance has its own copy, so move them to a shared store (Redis, your database) before going live. Set `TRUSTED_IP_HEADER` to your host's client-IP header (`x-vercel-forwarded-for` on Vercel, `cf-connecting-ip` behind Cloudflare).
-
-Known limits of this example contract, worth fixing in yours:
-
-- **Anyone can pay any order, with any amount.** `pay(orderId, 1)` marks an order as paid for 0.000001 tUSD8, and can front-run the real buyer (whose transaction then reverts with `AlreadyPaid`). Never ship on `isPaid` alone: compare the amount (and the payer, if it matters). For production, key payments by `keccak256(payer, orderId)` or have the merchant sign each quote.
-- Use unguessable order ids (the app uses random 32 bytes). Sequential invoice numbers can be claimed in advance.
-- The merchant is fixed at deploy time, and tokens sent straight to the contract are stuck.
-
-Code to read, in order:
-
-1. [`contracts/src/Checkout.sol`](contracts/src/Checkout.sol)
-2. [`contracts/test/Checkout.t.sol`](contracts/test/Checkout.t.sol): every rule above as a test
-3. [`contracts/test/fork/AevumFork.t.sol`](contracts/test/fork/AevumFork.t.sol): the same flows against the real tUSD8
-4. [`examples/src/pay-gasless.ts`](examples/src/pay-gasless.ts): sign + relay in about 40 lines
-5. [`web/src/app/checkout/page.tsx`](web/src/app/checkout/page.tsx): both modes in the UI
-
----
-
-## Things that differ from Ethereum
-
-| | What happens | What to do |
+| Suite | Command | Result |
 |---|---|---|
-| **Shanghai EVM** | Cancun opcodes (`MCOPY`, `TSTORE`/`TLOAD`, blob ops) don't exist. Code compiled for Cancun deploys fine, then reverts with `invalid opcode`. | Keep `evm_version = "shanghai"` in `foundry.toml` (already set). `make build` runs [`tools/check-shanghai.mjs`](tools/check-shanghai.mjs) to catch it. Don't use OpenZeppelin's `*Transient` contracts. |
-| **anvil hides it** | A plain `anvil --fork-url` runs Cancun, so bad bytecode passes local tests. | Always add `--hardfork shanghai` (the Makefile does). |
-| **1,000-block log limit** | `eth_getLogs` over more than 1,000 blocks fails. | Use `getLogsChunked` from `@aevum-kit/aevum`. Store your deploy block and start from there. |
-| **No WebSocket RPC** | `watchContractEvent` over WS won't connect. | Poll over HTTPS (viem's default for `http()` transports). |
-| **Explorer verification** | Not working yet. | See [Deploy](#deploy-to-aevum-testnet). |
-| **Legacy transactions** | The kit's scripts and relayer send legacy (type 0) transactions, the same as QDay's own faucet. | `--legacy` in `forge script`, `type: "legacy"` in viem. |
+| Unit and negative tests (local, test token with EIP-3009 and EIP-2612) | `make test` | TBD <!-- FILL: N passed, 0 failed (contracts/test/HandshakeSend.t.sol and NaiveContrast.t.sol; two skipped tests record known findings) --> |
+| Fork tests against the real tUSD8 | `make test-fork` (or `cd contracts && forge test --fork-url https://rpc-test.qday.info`) | TBD <!-- FILL: N passed, 0 failed (contracts/test/fork/) --> |
+| Invariant tests | `cd contracts && forge test --match-contract Invariant` | TBD <!-- FILL: runs, depth, result --> |
+| Gas report | `cd contracts && forge test --gas-report` | TBD <!-- FILL: paste the table for deposit, accept, cancel, refund, tryAgentPay --> |
+| End to end on chain 44005 | `pnpm e2e` | TBD <!-- FILL: steps passed of total --> |
+| Attack suite on chain 44005 | `pnpm attacks` | TBD <!-- FILL: attacks with expected result, see docs/attacks.md --> |
+
+Fork tests use the real tUSD8 at 6 decimals and sign the EIP-3009 authorisations against the token's real domain. Each negative test asserts the exact custom error or the exact `Refused` reason.
+
+Invariants the tests assert:
+
+| # | Invariant |
+|---|---|
+| I1 | `token.balanceOf(contract) >= totalHeld + totalOwed` (held sender payments plus pull balances; anyone can donate, so it is `>=`). Agent requests are not escrowed. |
+| I2 | A hold leaves `Held` at most once. Terminal states never change. |
+| I3 | Released value goes only to the stored receiver. Cancelled and refunded value goes only to the payer (or to the payer's pull balance). |
+| I4 | No release without a valid receiver signature, the code behind a non-zero commitment, and `now < expiry`. |
+| I5 | The agent key changes nothing but its own spends: never trust, payees, mandates, a code commitment or a release. |
+| I6 | For every owner: each agent spend is at most the per-payment cap, any rolling 24 h window at most the daily cap, and the total at most the budget. |
+| I7 | A direct payment happens only with a live L1 handshake (sender path) or L2 payee (agent path), and within the cap. |
+| I8 | `tryAgentPay` from the bound agent never reverts on a policy failure. |
+
+The invariant test (`contracts/test/invariant/HandshakeInvariant.t.sol`) drives deposit, accept, cancel, refund, agent pay, owner approve and time travel, and checks I1, I2, I3, I6 and I8. I4, I5 and I7 are covered by the unit and negative tests (wrong code, wrong signer, replay, expiry boundary, agent calls to owner-only functions, direct payment only with live trust).
 
 ---
 
-## Project layout
+## Known limits
 
-```
-contracts/            Foundry project
-  src/Checkout.sol      the example contract
-  src/mocks/MockUSD8.sol  local tUSD8 stand-in (anyone can mint)
-  test/                 unit tests + test/fork (real tUSD8 on a fork)
-  script/Deploy.s.sol   deploys to anvil, a fork or Aevum
-packages/aevum/       chain config, ABIs, EIP-3009 typed data, getLogsChunked
-web/                  Next.js app (wagmi + RainbowKit)
-  src/app/page.tsx        Setup check
-  src/app/checkout/       standard + gasless checkout
-  src/app/receipts/       receipt read from the chain
-  src/app/activity/       Paid events, read in 1,000-block chunks
-  src/app/api/relay/      gasless relayer (server-side)
-  src/app/globals.css     every color and font; edit to rebrand
-examples/             runnable TypeScript scripts
-tools/check-shanghai.mjs  fails the build on Cancun-only opcodes
-LICENSE, NOTICE.md     MIT license and third-party licenses
-```
+1. **It protects against the wrong address, not a dishonest payee.** If you pay the person you meant to pay and they scam you, this does not help.
+2. **The pairing code is only as safe as the channel it travels through.** Send the link to a saved contact, not as a reply to the invoice thread. In a business email compromise the attacker sits in that thread. In person, scan the QR.
+3. **Receivers must be able to sign.** Exchange deposit addresses and custodial wallets cannot accept, so they are not protected. The same holds for wrong-network sends to an exchange.
+4. **The first payment waits for the receiver.** The default timeout is 24 hours, then anyone can refund the sender.
+5. **After a handshake, a compromised receiver key can collect up to the pair cap** until the trust expires (30 days) or either side revokes it.
+6. **A compromised agent key can spend up to its caps** to promoted payees until the owner revokes.
+7. **Testnet only, unaudited.** Aevum testnet (44005). One relayer. Classical ECDSA signatures: the Aevum post-quantum precompiles are not live.
+8. **The code is public on chain after accept.** It is single-use and bound to that hold, so it gives nothing to anyone later.
+9. **USDT is not supported.** USDT has no EIP-3009, so the gasless sender path does not carry over. A USDT version needs `approve` then `deposit`, and the sender pays gas. It is on the roadmap.
+10. **Relayer gas drain and denial of service are bounded, not removed.** Rate limits (per IP) and a daily transaction budget cap the damage. The sender can always `cancel` directly, and anyone can `refund` after expiry, without the relayer. A payer who holds no tQDAY relies on the relayer for a gasless cancel. Refund at expiry is the one trustless exit.
+11. **A dust floor of 0.01 tUSD8 bounds ring-slot spam.** An injected agent can still use its eight 24 h slots on small requests until the owner cancels them.
+12. **tUSD8's admin can pause the token or blacklist an address.** If a refund transfer fails, the money goes to a pull balance the payer can withdraw later.
+13. **Everything is public on chain.** Pairs, amounts and payees are visible. Aevum is a validium with one sequencer.
+14. **The code stays in the sender's browser** so the link can be sent again. If the sender clears that storage, the hold can still be cancelled or refunded, but the link cannot be rebuilt.
+15. **A failed accept with a bad code leaves no on-chain trace** unless someone sends the reverting transaction anyway. The sender is not alerted.
 
 ---
 
-## Commands
+## Roadmap
 
-```
-make install        Fetch Solidity libs and JS packages
-make build          Compile contracts and check they are Shanghai-safe
-make test           Unit tests (local, no network)
-make test-fork      Tests against the real tUSD8 on a local fork of Aevum
-make check          Build, tests and typecheck (CI also runs pnpm build)
-make anvil          Empty local chain (31337) with Aevum's EVM rules
-make fork           Local copy of Aevum testnet on 127.0.0.1:8555 (chain 440050)
-make deploy-local   Deploy MockUSD8 + Checkout to `make anvil`
-make deploy-fork    Deploy Checkout (real tUSD8) to `make fork`
-make deploy-aevum   Deploy Checkout to Aevum testnet (ACCOUNT=<keystore>)
-make mint           `make anvil` only: mint MockUSD8 (TO=, CHECKOUT=, AMOUNT=)
-make deal           `make fork` only: give TO tUSD8 and tQDAY
-make dev            Start the web app on http://localhost:3000
-```
-
-Examples (copy `examples/.env.example` to `examples/.env` first):
-
-```bash
-pnpm example check-setup      # chain, block, gas price and balances of ADDRESS
-pnpm example pay-gasless      # BUYER_KEY signs, RELAYER_KEY submits
-pnpm example read-payments    # every Paid event, 1,000 blocks at a time
-```
+- Mainnet deployment after an independent contract review.
+- An allowance-based `deposit` for tokens without EIP-3009, including USDT.
+- ERC-8004 identity on the claim page, once Aevum publishes a registry.
+- A shared list of reported lookalike addresses (needs an anti-abuse design).
+- A wallet snap, a Safe module and an SDK (`lib/handshake.ts` is already self-contained).
+- Trust that grows with each successful payment and shrinks on a change of address.
+- Cross-chain trust records (one contract per chain today).
+- Post-quantum signatures when Aevum ships them.
 
 ---
 
-## Submitting your project
+## Credits and licence
 
-Make it easy for judges to check your on-chain activity:
+Handshake Send is MIT licensed, see [LICENSE](LICENSE).
 
-- Contract addresses on Aevum testnet (`44005`), with explorer links.
-- A link to the exact commit you deployed.
-- A few transaction hashes that show your app working (the receipt page and the activity page show them).
-- A short demo video or a live URL.
+- Based on the **Aevum Starter Kit** by PQA Labs (MIT), https://github.com/qday-io/aevum-starter-kit: the Foundry layout, fork-test harness, EIP-3009 helpers, relayer rails and Next.js shell.
+- [OpenZeppelin Contracts](https://github.com/OpenZeppelin/openzeppelin-contracts) 5.1 (MIT) and [forge-std](https://github.com/foundry-rs/forge-std) (MIT or Apache-2.0), as git submodules.
+- Full list in [NOTICE.md](NOTICE.md).
 
-Read the official rules on the DoraHacks challenge page. They win over anything here.
-
-### Licenses and credit
-
-The organizers confirmed that boilerplate, scaffolding and templates are allowed, as long as their license permits the use. This kit is MIT licensed, so you can build on it.
-
-- Put a permissive open-source license on your repo, usually MIT or Apache 2.0.
-- If you start from this kit, keep its `LICENSE` file (or its copyright notice) and say so in your README, for example: "Based on Aevum Starter Kit (MIT, PQA Labs)".
-- Keep the original copyright and license headers in any file you copy from another project.
-- Put a short comment above any code snippet you borrow, naming the source repo, author and license.
-- List your third-party dependencies and their licenses in your README or a `NOTICE` file. [NOTICE.md](NOTICE.md) shows one way to do it.
-- If you copy a whole directory or library, keep its original `LICENSE` file in that folder.
-
----
-
-## FAQ
-
-**Do I have to use `Checkout`?** No. It's an example. Keep the parts you need (`packages/aevum`, the chunked log reader, the setup checker) and replace the rest.
-
-**Can I use account abstraction?** It isn't required for this challenge, and there's no officially supported bundler or paymaster. A normal wallet plus tUSD8 payments is enough. To spare users gas, use the gasless checkout in this kit (EIP-3009 with a relayer). For budgets, limits, expiry and revoke, write them into your own contract. You can deploy your own ERC-4337 setup if you want to, but the team won't support or debug it.
-
-**Can I use Hardhat?** Yes. Set `evmVersion: "shanghai"` in the Solidity settings, and `hardfork: "shanghai"` for the Hardhat network.
-
-**My transaction fails with `invalid opcode`.** You compiled for Cancun. See [Things that differ from Ethereum](#things-that-differ-from-ethereum).
-
-**`eth_getLogs` errors on a big range.** Split it into 1,000-block chunks with `getLogsChunked`.
-
-**Where do I ask for help?** In the [QDay Discord](https://discord.gg/bYPhjmrSfK)'s Builder Challenge channels (verify first to see them), Monday to Friday, 10:00 to 18:00 HKT.
-
-**`pnpm audit` reports high advisories in `zod` and `decode-uri-component`.** Both come in through WalletConnect (`@reown/appkit-wallet` pins `zod` 3.22.4; `@walletconnect/utils` 2.21 uses `query-string`). They run only in the browser, are only reached when you set `NEXT_PUBLIC_WC_PROJECT_ID`, and at worst slow down the user's own tab. The relay route doesn't load them. The fix is upstream: RainbowKit moving to wagmi 3 brings WalletConnect 2.26, which drops `query-string`. Forcing newer versions with `pnpm.overrides` swaps in major versions WalletConnect wasn't tested with, so the kit doesn't.
-
----
-
-MIT licensed, © 2026 PQA Labs. See [LICENSE](LICENSE). Third-party licenses are listed in [NOTICE.md](NOTICE.md).
+All Handshake Send code was written during the challenge window.

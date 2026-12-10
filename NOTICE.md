@@ -30,3 +30,15 @@ their own LICENSE files, and the JavaScript packages are installed from npm.
 | typescript | 5.9.3 | Apache-2.0 | all (dev) |
 
 Their own dependencies carry their own licenses. To list them all, run `pnpm licenses list` in the repo root.
+
+## Handshake Send
+
+Handshake Send (`contracts/src/HandshakeSend.sol`, the relayer routes and the web app) is new work written during the
+Aevum Builder Challenge window and is MIT licensed. It uses these third-party components:
+
+| Component | License | How it is used |
+|---|---|---|
+| OpenZeppelin Contracts 5.1.0 (`EIP712`, `SignatureChecker`, `ReentrancyGuard`) | MIT | imported by `HandshakeSend.sol` through the git submodule, not copied |
+| Aevum Starter Kit by PQA Labs | MIT | base repository: Foundry layout, fork-test harness, `@aevum-kit/aevum` helpers, relayer rails, Next.js shell |
+| tUSD8 (Circle FiatToken v2.2 style, EIP-3009 and EIP-2612) | not ours | called through an interface (`IStablecoin`) at its deployed address; no token code is included |
+| Mermaid (diagrams in README.md) | MIT | rendered by the host, not included |
