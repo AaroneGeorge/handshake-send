@@ -1,6 +1,11 @@
 # Third-party notices
 
-Aevum Starter Kit is MIT licensed (see [LICENSE](LICENSE)). It builds on the open-source projects below.
+Handshake Send is based on the **Aevum Starter Kit** by PQA Labs (MIT, https://github.com/qday-io/aevum-starter-kit).
+Its LICENSE notice is kept in [LICENSE](LICENSE). The kit's Foundry layout, fork-test harness, EIP-3009 helpers,
+relayer rails and Next.js shell are reused; the Handshake contracts, tests, relayer routes and UI are new work.
+
+
+The starter kit is MIT licensed (see [LICENSE](LICENSE)). It builds on the open-source projects below.
 None of their code is copied into this repository: the Solidity libraries are git submodules that keep
 their own LICENSE files, and the JavaScript packages are installed from npm.
 
