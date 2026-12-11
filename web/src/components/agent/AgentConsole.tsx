@@ -11,6 +11,8 @@ import {
   type Invoice,
   type PendingRequest,
 } from "@/lib/agent";
+import { useDemo } from "@/lib/client/store";
+import { StallBanner } from "@/components/hs/ui";
 import s from "./agent.module.css";
 import { AddrDiff, Badge, Bar, countdown, FeedList, Ladder, TxLink } from "./parts";
 
@@ -48,7 +50,10 @@ export function AgentConsole() {
     refetchInterval: 3000,
   });
 
-  const [busy, setBusy] = useState<string | null>(null);
+  const { stalled } = useDemo();
+  const [busyKey, setBusy] = useState<string | null>(null);
+  // While Aevum is stalled every send button is disabled (busy is non-null), like the rest of the app.
+  const busy = busyKey ?? (stalled ? "stalled" : null);
   const [status, setStatus] = useState<{ tone: "good" | "bad" | "info"; text: string } | null>(null);
   const [runs, setRuns] = useState<Record<number, ApiReply>>({});
   const [claims, setClaims] = useState<Record<string, string>>({});
@@ -109,6 +114,7 @@ export function AgentConsole() {
         </div>
       </div>
 
+      <StallBanner />
       {status && (
         <div className={`${s.status} ${status.tone === "bad" ? s.statusBad : status.tone === "good" ? s.statusGood : ""}`} role="status">
           {status.text}
@@ -410,7 +416,7 @@ function ApprovalCard({
   onApprove: () => void;
 }) {
   const vendor = p.vendor ?? "this vendor";
-  const invoice = p.invoiceId ? `invoice #${p.invoiceId} "${vendor}"` : "an invoice";
+  const invoice = p.invoiceId ? `invoice #${p.invoiceId} '${vendor}'` : "an invoice";
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   return (
     <section className={s.approval} aria-label="Agent request waiting for you">

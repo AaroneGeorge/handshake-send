@@ -1,13 +1,15 @@
 import "server-only";
-import { handshakeSendAbi, MAX_LOG_RANGE } from "@aevum-kit/aevum";
-import { decodeEventLog, type Address, type Hex } from "viem";
+import { getLogsChunked, handshakeSendAbi } from "@aevum-kit/aevum";
+import { decodeEventLog, type AbiEvent, type Address, type Hex } from "viem";
 import { deployBlock, explorer, isFork, publicClient } from "@/lib/server/chain";
 import { fmt, invoiceById, invoiceIdFromRef, REASONS, reasonText, short, type FeedRow } from "@/lib/agent";
 import { hsAddress, knownName, vendorBook } from "./server";
 
 /**
- * Every HandshakeSend event since the deploy block, decoded, oldest first. On Aevum one Blockscout getLogs call;
- * on the fork (no explorer) eth_getLogs in <= 1,000-block chunks, scanned incrementally. Cached 3 s.
+ * Every HandshakeSend event since the deploy block, decoded, oldest first, kept in memory and fetched incrementally:
+ * the first call scans from the deploy block, later calls only from the cursor (last fully scanned block) + 1.
+ * Aevum: Blockscout's getLogs, which returns at most ~1,000 records per call, so it pages while a page is full.
+ * Fork (no explorer): eth_getLogs in <= 1,000-block chunks. Results are cached for 3 s.
  */
 export interface ChainLog {
   eventName: string;
@@ -21,7 +23,8 @@ export interface ChainLog {
 interface Cache {
   key: string;
   logs: ChainLog[];
-  scannedTo: bigint; // fork: last block scanned
+  seen: Set<string>; // txHash:logIndex of every row in logs
+  cursor: bigint; // every log up to and including this block is in logs
   fetchedAt: number;
   inflight: Promise<ChainLog[]> | null;
   blockTimes: Map<bigint, number>;
@@ -29,6 +32,8 @@ interface Cache {
 
 const g = globalThis as unknown as { __hsLogCache?: Cache };
 const TTL_MS = 3_000;
+const PAGE = 1_000; // Blockscout's getLogs cap per response
+const MAX_PAGES = 50; // per refresh; the rest is picked up on the next one
 
 function decode(topics: readonly (Hex | null)[], data: Hex): { eventName: string; args: Record<string, unknown> } | null {
   const t = topics.filter((x): x is Hex => Boolean(x));
@@ -41,71 +46,99 @@ function decode(topics: readonly (Hex | null)[], data: Hex): { eventName: string
   }
 }
 
-async function fromBlockscout(address: Address): Promise<ChainLog[]> {
-  const url = `${explorer}/api?module=logs&action=getLogs&address=${address}&fromBlock=${deployBlock}&toBlock=latest`;
+function add(c: Cache, row: ChainLog) {
+  const k = `${row.txHash.toLowerCase()}:${row.logIndex}`;
+  if (c.seen.has(k)) return;
+  c.seen.add(k);
+  c.logs.push(row);
+}
+
+type ScoutLog = { topics: (Hex | null)[]; data: Hex; blockNumber: string; timeStamp: string; transactionHash: Hex; logIndex: string };
+
+async function scoutPage(address: Address, from: bigint): Promise<ScoutLog[]> {
+  const url = `${explorer}/api?module=logs&action=getLogs&address=${address}&fromBlock=${from}&toBlock=latest`;
   const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`explorer ${res.status}`);
-  const body = (await res.json()) as {
-    status: string;
-    message: string;
-    result: { topics: (Hex | null)[]; data: Hex; blockNumber: string; timeStamp: string; transactionHash: Hex; logIndex: string }[] | null;
-  };
+  const body = (await res.json()) as { status: string; message: string; result: ScoutLog[] | null };
   if (!Array.isArray(body.result)) {
     if (/no (records|logs) found/i.test(body.message ?? "")) return [];
     throw new Error(`explorer: ${body.message}`);
   }
-  const out: ChainLog[] = [];
-  for (const r of body.result) {
-    const d = decode(r.topics, r.data);
-    if (!d) continue;
-    out.push({
-      ...d,
-      txHash: r.transactionHash,
-      block: Number(BigInt(r.blockNumber)),
-      logIndex: r.logIndex && r.logIndex !== "0x" ? Number(BigInt(r.logIndex)) : 0,
-      at: Number(BigInt(r.timeStamp)),
-    });
-  }
-  return out;
+  return body.result;
 }
 
-async function scanFork(c: Cache, address: Address): Promise<ChainLog[]> {
-  const head = await publicClient.getBlockNumber();
-  const fresh: ChainLog[] = [];
-  for (let start = c.scannedTo + 1n; start <= head; start += MAX_LOG_RANGE) {
-    const stop = start + MAX_LOG_RANGE - 1n > head ? head : start + MAX_LOG_RANGE - 1n;
-    const logs = await publicClient.getLogs({ address, fromBlock: start, toBlock: stop });
-    for (const l of logs) {
-      const d = decode(l.topics, l.data);
-      if (!d || l.blockNumber === null) continue;
-      let at = c.blockTimes.get(l.blockNumber);
-      if (at === undefined) {
-        at = Number((await publicClient.getBlock({ blockNumber: l.blockNumber })).timestamp);
-        c.blockTimes.set(l.blockNumber, at);
-      }
-      fresh.push({ ...d, txHash: l.transactionHash!, block: Number(l.blockNumber), logIndex: l.logIndex ?? 0, at });
+const num = (v: string) => (v && v !== "0x" ? BigInt(v) : 0n);
+
+/**
+ * From cursor + 1 to Blockscout's head. A full page (>= 1,000 records) may stop part-way through its last block, so
+ * that block is fetched again as the start of the next page (rows are de-duplicated by tx hash and log index).
+ */
+async function scanScout(c: Cache, address: Address) {
+  let from = c.cursor + 1n;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const rows = await scoutPage(address, from);
+    let top = c.cursor;
+    for (const r of rows) {
+      const block = num(r.blockNumber);
+      if (block > top) top = block;
+      const d = decode(r.topics, r.data);
+      if (!d) continue;
+      add(c, { ...d, txHash: r.transactionHash, block: Number(block), logIndex: Number(num(r.logIndex)), at: Number(num(r.timeStamp)) });
     }
-    c.scannedTo = stop;
+    if (rows.length < PAGE) {
+      if (top > c.cursor) c.cursor = top;
+      return;
+    }
+    // Full page: everything before its last block is complete; that block may continue on the next page.
+    if (top - 1n > c.cursor) c.cursor = top - 1n;
+    from = top > from ? top : from + 1n; // (a single block with 1,000+ events: move on rather than loop)
   }
-  return [...c.logs, ...fresh];
+}
+
+/** Fork: eth_getLogs over cursor + 1 .. head in <= 1,000-block chunks. */
+async function scanRpc(c: Cache, address: Address) {
+  const head = await publicClient.getBlockNumber({ cacheTime: 0 }); // viem caches it 4 s by default
+  if (head <= c.cursor) return;
+  // No event filter: every log of the contract, decoded below against the full ABI.
+  const logs = await getLogsChunked(publicClient, { address, event: undefined as unknown as AbiEvent, fromBlock: c.cursor + 1n, toBlock: head });
+  for (const l of logs) {
+    if (l.blockNumber === null || !l.transactionHash) continue;
+    const d = decode(l.topics, l.data);
+    if (!d) continue;
+    let at = c.blockTimes.get(l.blockNumber);
+    if (at === undefined) {
+      at = Number((await publicClient.getBlock({ blockNumber: l.blockNumber })).timestamp);
+      c.blockTimes.set(l.blockNumber, at);
+    }
+    add(c, { ...d, txHash: l.transactionHash, block: Number(l.blockNumber), logIndex: l.logIndex ?? 0, at });
+  }
+  c.cursor = head;
 }
 
 export async function loadLogs(force = false): Promise<ChainLog[]> {
   const address = hsAddress();
   const key = `${isFork ? "fork" : "aevum"}:${address}`;
   if (!g.__hsLogCache || g.__hsLogCache.key !== key) {
-    g.__hsLogCache = { key, logs: [], scannedTo: deployBlock - 1n, fetchedAt: 0, inflight: null, blockTimes: new Map() };
+    g.__hsLogCache = { key, logs: [], seen: new Set(), cursor: deployBlock - 1n, fetchedAt: 0, inflight: null, blockTimes: new Map() };
   }
   const c = g.__hsLogCache;
   if (!force && Date.now() - c.fetchedAt < TTL_MS) return c.logs;
   if (c.inflight) return c.inflight;
   c.inflight = (async () => {
     try {
-      const logs = isFork || !explorer ? await scanFork(c, address) : await fromBlockscout(address);
-      logs.sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
-      c.logs = logs;
+      if (isFork || !explorer) await scanRpc(c, address);
+      else await scanScout(c, address);
+      c.logs.sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
+      c.logs = [...c.logs]; // a new array per refresh, so callers can memoize on it
       c.fetchedAt = Date.now();
-      return logs;
+      return c.logs;
+    } catch (e) {
+      // Keep serving what was already fetched (the cursor only moved past blocks that were stored).
+      if (c.fetchedAt === 0 && c.logs.length === 0) throw e;
+      console.warn("[agent] log refresh failed, serving cached rows:", e instanceof Error ? e.message.split("\n")[0] : e);
+      c.logs.sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
+      c.logs = [...c.logs];
+      return c.logs;
     } finally {
       c.inflight = null;
     }
@@ -142,6 +175,17 @@ function agentPayee(payee: string, ref: Hex): { label: string; invoice: string; 
 export interface FeedFilter {
   owner?: string | null;
   addr?: string | null;
+}
+
+/** buildFeed, memoized per log snapshot and filter (loadLogs returns a new array only when it refreshed). */
+const feedMemo = new WeakMap<ChainLog[], Map<string, FeedRow[]>>();
+export function feedFor(logs: ChainLog[], filter: FeedFilter = {}): FeedRow[] {
+  const k = `${filter.owner?.toLowerCase() ?? ""}|${filter.addr?.toLowerCase() ?? ""}`;
+  let m = feedMemo.get(logs);
+  if (!m) feedMemo.set(logs, (m = new Map()));
+  let rows = m.get(k);
+  if (!rows) m.set(k, (rows = buildFeed(logs, filter)));
+  return rows;
 }
 
 /** One plain-language row per event, newest first. Keeps running context (mandate caps, payee caps, hold kinds). */

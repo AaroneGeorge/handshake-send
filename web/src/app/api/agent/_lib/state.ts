@@ -71,6 +71,16 @@ export async function pendingRequests(owner: Address, logs?: ChainLog[]): Promis
   return out.sort((a, b) => b.expiry - a.expiry);
 }
 
+/** "Unknown, looks like Bob Design" for an address sharing the first and last 3 hex digits with a saved one. */
+function lookalikeOf(addr: Address): string | null {
+  const a = addr.toLowerCase();
+  const v = vendorBook().find((x) => {
+    const b = x.address.toLowerCase();
+    return b !== a && a.slice(2, 5) === b.slice(2, 5) && a.slice(-3) === b.slice(-3);
+  });
+  return v ? `Unknown, looks like ${v.name}` : null;
+}
+
 export async function agentState(): Promise<AgentState> {
   const owner = roleAddress("alice");
   const agent = roleAddress("agent");
@@ -125,6 +135,8 @@ export async function agentState(): Promise<AgentState> {
   // Contacts: the vendor book, plus every address Alice has a trust, payee or agent request with.
   const contacts = new Map<string, Address>();
   for (const v of vendorBook()) contacts.set(v.address.toLowerCase(), v.address);
+  const lookalike = roleAddress("mallory"); // invoice #2's pay-to address, listed so the owner sees it is L0
+  if (lookalike) contacts.set(lookalike.toLowerCase(), lookalike);
   for (const l of logs) {
     const a = l.args;
     let addr: unknown = null;
@@ -145,7 +157,7 @@ export async function agentState(): Promise<AgentState> {
       const l2 = Number(pUntil) > now;
       const level: Level = l2 ? "L2" : l1 ? "L1" : "L0";
       return {
-        name: knownName(address) ?? "Unknown address",
+        name: knownName(address) ?? lookalikeOf(address) ?? "Unknown address",
         address,
         level,
         trustCap: l1 ? tCap.toString() : null,
@@ -155,7 +167,8 @@ export async function agentState(): Promise<AgentState> {
       };
     }),
   );
-  payees.sort((a, b) => (a.name === "Unknown address" ? 1 : 0) - (b.name === "Unknown address" ? 1 : 0));
+  const known = new Set(vendorBook().map((v) => v.address.toLowerCase()));
+  payees.sort((a, b) => (known.has(a.address.toLowerCase()) ? 0 : 1) - (known.has(b.address.toLowerCase()) ? 0 : 1));
 
   return {
     ...base,

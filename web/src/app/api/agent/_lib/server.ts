@@ -1,5 +1,4 @@
 import "server-only";
-import { handshakeSendAbi } from "@aevum-kit/aevum";
 import { NextResponse } from "next/server";
 import {
   BaseError,
@@ -10,17 +9,9 @@ import {
   type Hex,
   type TransactionReceipt,
 } from "viem";
-import {
-  chain,
-  handshakeAddress,
-  isFork,
-  publicClient,
-  roleAccount,
-  serial,
-  walletFor,
-  type Role,
-} from "@/lib/server/chain";
+import { handshakeAddress, isFork, publicClient, roleAccount, type Role } from "@/lib/server/chain";
 import { VENDOR, type InvoicePayee } from "@/lib/agent";
+import { handshakeAbi, rateLimited, Refusal, send } from "../../_relayer/rails";
 
 /** Server side of the agent console: role lookups, one send path, and contract errors in plain words. */
 
@@ -107,6 +98,8 @@ export function errorName(error: unknown): string | null {
 
 export function toApiError(error: unknown, overrides: Record<string, string> = {}): ApiError {
   if (error instanceof ApiError) return error;
+  // Refusals from the relayer rails: simulation reverts (code = the custom error's name), limits, dropped txs.
+  if (error instanceof Refusal) return new ApiError(error.status, overrides[error.code] ?? ERROR_PLAIN[error.code] ?? error.plain, error.code);
   const name = errorName(error);
   if (name) return new ApiError(422, overrides[name] ?? ERROR_PLAIN[name] ?? `The contract refused: ${name}`, name);
   const msg = error instanceof BaseError ? `${error.shortMessage} ${error.details ?? ""}` : error instanceof Error ? error.message : String(error);
@@ -128,7 +121,20 @@ export function ok(data: unknown) {
   });
 }
 
+/** Every /api/agent POST signs with a demo key: at most 10 a minute per client IP. */
+const AGENT_PER_IP_PER_MINUTE = 10;
+export function limit(req: Request) {
+  if (rateLimited(req, AGENT_PER_IP_PER_MINUTE, "agent")) throw new ApiError(429, "Too many requests. Wait a minute and try again.", "RateLimited");
+}
+
+/** Polled reads (state, feed): a looser per-IP limit, enough for a few tabs polling every 3 s. */
+export function limitRead(req: Request) {
+  if (rateLimited(req, 120, "agent-get")) throw new ApiError(429, "Too many requests. Wait a minute.", "RateLimited");
+}
+
+/** Rate limit (10 a minute per IP), size limit, JSON parse. */
 export async function readBody(req: Request): Promise<Record<string, unknown>> {
+  limit(req);
   const text = await req.text();
   if (text.length > 8_192) throw new ApiError(413, "Request too large.", "TooLarge");
   if (!text.trim()) return {};
@@ -144,42 +150,22 @@ export async function readBody(req: Request): Promise<Record<string, unknown>> {
 
 export interface Sent {
   txHash: Hex;
-  receipt: TransactionReceipt | null; // null = not confirmed within 30 s (still pending)
+  receipt: TransactionReceipt | null; // null = not confirmed yet (still pending)
   result: unknown;
 }
 
 /**
- * Send one HandshakeSend call as a demo role: simulate first (a revert costs no gas and comes back as a plain
- * error), then a legacy tx through the shared serial queue, then wait up to 30 s for the receipt.
+ * Send one HandshakeSend call as a demo role through the relayer rails' `send`: simulate first (a revert costs no
+ * gas and comes back as a plain error), a legacy tx through the shared serial queue, the process-wide send budget,
+ * and the dropped-tx rebroadcast. Then the receipt, for the events in it.
  */
 export async function sendAs(role: Role, functionName: string, args: readonly unknown[]): Promise<Sent> {
   const acct = roleAccount(role);
   if (!acct) throw new ApiError(503, `${ROLE_NAME[role]}'s key is not configured on the server.`, "NoKey");
-  const address = hsAddress();
-  return serial(async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const sim = (await publicClient.simulateContract({ account: acct, address, abi: handshakeSendAbi, functionName, args } as any)) as {
-      result: unknown;
-    };
-    const txHash = await walletFor(acct).writeContract({
-      account: acct,
-      chain,
-      address,
-      abi: handshakeSendAbi,
-      functionName,
-      args,
-      type: "legacy",
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any);
-    let receipt: TransactionReceipt | null = null;
-    try {
-      receipt = await publicClient.waitForTransactionReceipt({ hash: txHash, timeout: 30_000 });
-    } catch {
-      receipt = null;
-    }
-    if (receipt && receipt.status !== "success") throw new ApiError(422, "The transaction reverted on chain.", "Reverted");
-    return { txHash, receipt, result: sim.result };
-  });
+  const sent = await send({ address: hsAddress(), abi: handshakeAbi, functionName, args, event: `${ROLE_NAME[role]}: ${functionName}`, from: acct });
+  if (sent.status === "reverted") throw new ApiError(422, "The transaction reverted on chain.", "Reverted");
+  const receipt = sent.status === "confirmed" ? await publicClient.getTransactionReceipt({ hash: sent.txHash }).catch(() => null) : null;
+  return { txHash: sent.txHash, receipt, result: sent.result };
 }
 
 // ------------------------------------------------------------------ claim codes
