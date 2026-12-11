@@ -20,6 +20,7 @@ import { handshakeSendAbi } from "@aevum-kit/aevum";
 import {
   chain,
   handshakeAddress,
+  isFork,
   publicClient,
   relayerAccount,
   serial,
@@ -45,6 +46,8 @@ const LIMIT_PLAIN = "The demo relayer has hit its limit; try again later";
 const IP_DAY_PLAIN = "Daily demo limit reached for your connection; try again tomorrow";
 const MIN_RELAYER_WEI = 50_000_000_000_000_000n; // 0.05 tQDAY
 const FORCED_GAS = 300_000n;
+const MAX_GAS_PRICE_WEI = 10_000_000_000n; // 10 gwei; Aevum runs at about 1 gwei
+const GAS_PRICE_PLAIN = "The network's gas price is unusually high right now; please try again later";
 
 // ------------------------------------------------------------------ responses
 
@@ -372,6 +375,20 @@ function takeSendBudget(reserved: boolean) {
   sentTimes.push(now);
 }
 
+/**
+ * On Aevum, never pay what a misbehaving RPC suggests: above 10 gwei the send is refused, otherwise the tx carries a
+ * fixed legacy gasPrice of min(RPC price, cap). A local fork keeps whatever price anvil suggests.
+ */
+async function cappedGasPrice(): Promise<bigint | undefined> {
+  if (isFork) return undefined;
+  const price = await publicClient.getGasPrice();
+  if (price > MAX_GAS_PRICE_WEI) {
+    console.warn(`[relayer] gas price ${price} wei is above the ${MAX_GAS_PRICE_WEI} wei cap; refusing to send`);
+    throw new Refusal(GAS_PRICE_PLAIN, 503, "GasPriceHigh");
+  }
+  return price < MAX_GAS_PRICE_WEI ? price : MAX_GAS_PRICE_WEI;
+}
+
 const DROP_CHECK_MS = 25_000;
 const AFTER_REBROADCAST_MS = 20_000;
 
@@ -425,12 +442,14 @@ export async function send(a: SendArgs): Promise<SendResult> {
     let signed: Hex | null = null;
     const signAndSend = async () => {
       signed = null;
+      const gasPrice = await cappedGasPrice();
       const req = await wallet.prepareTransactionRequest({
         account: acct,
         chain,
         to: a.address,
         data,
         type: "legacy",
+        ...(gasPrice !== undefined ? { gasPrice } : {}),
         ...(a.force ? { gas: FORCED_GAS } : {}),
       });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
