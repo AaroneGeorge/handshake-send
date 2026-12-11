@@ -1,12 +1,15 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { links, TUSD8_ADDRESS, erc20Abi } from "@aevum-kit/aevum";
-import { formatEther, formatUnits } from "viem";
+import { formatEther, formatUnits, type Address } from "viem";
 import { useAccount, useBalance, useBytecode, useReadContract, useWatchAsset } from "wagmi";
 import { CheckIcon, CrossIcon, WarnIcon } from "@/components/Icons";
-import { useToken } from "@/components/useToken";
+import { api } from "@/lib/client/api";
+import { shortAddr } from "@/lib/handshake";
 import { useNetwork } from "@/lib/network";
-import { short } from "@/lib/order";
+
+const short = (a: string) => shortAddr(a, 6, 4);
 
 type Status = "ok" | "warn" | "bad" | "idle";
 interface Check {
@@ -26,10 +29,21 @@ export default function SetupPage() {
   const { net, select } = useNetwork();
   const appChain = net.chain;
   const chainMode = net.key;
-  const checkoutAddress = net.checkout;
   const { address, isConnected, chainId, connector } = useAccount();
   const onChain = isConnected && chainId === appChain.id;
-  const token = useToken();
+  // tUSD8 on Aevum and on a fork of it; a local anvil chain has no tUSD8.
+  const token = { address: chainMode === "local" ? undefined : TUSD8_ADDRESS, symbol: "tUSD8", decimals: 6 };
+
+  // The Handshake Send contract lives in the server's env (HANDSHAKE_ADDRESS); the server says which one it uses.
+  const [server, setServer] = useState<{ network: string; contract: Address | null } | null | "down">(null);
+  useEffect(() => {
+    api
+      .state()
+      .then((s) => setServer({ network: s.network, contract: s.contract }))
+      .catch(() => setServer("down"));
+  }, []);
+  const serverInfo = server && server !== "down" ? server : null;
+  const hsAddress = serverInfo?.network === chainMode ? (serverInfo.contract ?? undefined) : undefined;
 
   const gas = useBalance({ address, chainId: appChain.id, query: { enabled: onChain } });
   const tokenBal = useReadContract({
@@ -40,7 +54,7 @@ export default function SetupPage() {
     chainId: appChain.id,
     query: { enabled: onChain && Boolean(token.address) },
   });
-  const code = useBytecode({ address: checkoutAddress, chainId: appChain.id, query: { enabled: Boolean(checkoutAddress) } });
+  const code = useBytecode({ address: hsAddress, chainId: appChain.id, query: { enabled: Boolean(hsAddress) } });
 
   // Wallets don't list tokens on custom networks by themselves. This asks the wallet to show it
   // on the network it is on now (the app's network, since the button only shows when onChain).
@@ -73,26 +87,30 @@ export default function SetupPage() {
             action: { label: "Switch network", onClick: () => select(net.key) },
           },
     !onChain || gasValue === undefined
-      ? { title: `Gas (${appChain.nativeCurrency.symbol})`, status: "idle", value: "—", detail: "Pays for transactions. Gasless checkout doesn't need it." }
+      ? { title: `Gas (${appChain.nativeCurrency.symbol})`, status: "idle", value: "—", detail: "Pays for transactions. Accepting a Handshake payment doesn't need it: the relayer pays." }
       : gasValue > 0n
         ? { title: `Gas (${appChain.nativeCurrency.symbol})`, status: "ok", value: `${Number(formatEther(gasValue)).toFixed(4)} ${appChain.nativeCurrency.symbol}`, detail: chainMode === "fork" ? FORK_COPY : "1 tQDAY covers hundreds of contract calls at 1 gwei." }
         : chainMode === "aevum"
           ? { title: "Gas (tQDAY)", status: "warn", value: "0 tQDAY", detail: DISCORD_FAUCET, action: { label: "Open web faucet", href: links.faucetWeb } }
           : { title: "Gas", status: "warn", value: "0", detail: chainMode === "fork" ? "Give yourself tQDAY and tUSD8 with `make deal TO=<address>`." : "Import one of anvil's default accounts into your wallet (local chain only)." },
     !onChain || tokenValue === undefined
-      ? { title: `${token.symbol} balance`, status: "idle", value: "—", detail: "The stablecoin the checkout uses (6 decimals)." }
+      ? { title: `${token.symbol} balance`, status: "idle", value: "—", detail: "The stablecoin Handshake Send moves (6 decimals)." }
       : tokenValue > 0n
         ? { title: `${token.symbol} balance`, status: "ok", value: `${formatUnits(tokenValue, token.decimals)} ${token.symbol}`, detail: chainMode === "fork" ? "Ready to pay. Also copied from Aevum testnet." : "Ready to pay.", action: addToken }
         : chainMode === "aevum"
           ? { title: "tUSD8 balance", status: "warn", value: "0 tUSD8", detail: DISCORD_FAUCET, action: addToken }
           : { title: `${token.symbol} balance`, status: "warn", value: "0", detail: chainMode === "fork" ? "On a fork, give yourself tUSD8 with `make deal TO=<address>`." : "MockUSD8 lets anyone mint: `make mint TO=<address>`.", action: addToken },
-    !checkoutAddress
-      ? { title: "Checkout contract", status: "warn", value: "not set", detail: chainMode === "aevum" ? "Deploy it with `make deploy-aevum`, then set NEXT_PUBLIC_CHECKOUT_AEVUM in web/.env.local." : chainMode === "fork" ? "Deploy it with `make deploy-fork`, then set NEXT_PUBLIC_CHECKOUT_FORK in web/.env.local." : "Deploy it with `make deploy-local`, then set NEXT_PUBLIC_CHECKOUT_LOCAL in web/.env.local." }
-      : code.isLoading
-        ? { title: "Checkout contract", status: "idle", value: short(checkoutAddress), detail: "Looking it up…" }
-        : code.data && code.data !== "0x"
-          ? { title: "Checkout contract", status: "ok", value: short(checkoutAddress), detail: "Deployed and reachable." }
-          : { title: "Checkout contract", status: "bad", value: short(checkoutAddress), detail: `No contract at this address on ${appChain.name}. Check the address in web/.env.local.` },
+    server === null
+      ? { title: "Handshake Send contract", status: "idle", value: "—", detail: "Asking the app server…" }
+      : server === "down" || !server.contract
+        ? { title: "Handshake Send contract", status: "warn", value: "not set", detail: "Deploy HandshakeSend, then set HANDSHAKE_ADDRESS (and HS_NETWORK) in web/.env.local and restart the app." }
+        : server.network !== chainMode
+          ? { title: "Handshake Send contract", status: "warn", value: short(server.contract), detail: `The app server runs on ${server.network}; switch the network above to ${server.network} to use it.` }
+          : code.isLoading
+            ? { title: "Handshake Send contract", status: "idle", value: short(server.contract), detail: "Looking it up…" }
+            : code.data && code.data !== "0x"
+              ? { title: "Handshake Send contract", status: "ok", value: short(server.contract), detail: "Deployed and reachable." }
+              : { title: "Handshake Send contract", status: "bad", value: short(server.contract), detail: `No contract at this address on ${appChain.name}. Check HANDSHAKE_ADDRESS in web/.env.local.` },
   ];
 
   const passed = checks.filter((c) => c.status === "ok").length;

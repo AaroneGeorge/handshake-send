@@ -288,7 +288,8 @@ relayer → payWithAuthorization(...) → Checkout
               </li>
             </ul>
             <p>
-              The relayer (<code>web/src/app/api/relay/route.ts</code>) pays gas for anyone who calls it, so it has rails. Keep them:
+              A relayer pays gas for anyone who calls it, so it needs rails. The kit&apos;s Checkout relayer had these (Handshake Send&apos;s own
+              relayer, in <code>web/src/app/api/_relayer/</code>, has the same kind):
             </p>
             <ul>
               <li>Only <code>payWithAuthorization</code> on your Checkout, nothing else.</li>
@@ -314,7 +315,6 @@ relayer → payWithAuthorization(...) → Checkout
               <li><code>contracts/test/Checkout.t.sol</code>: every rule above as a test</li>
               <li><code>contracts/test/fork/AevumFork.t.sol</code>: the same flows against the real tUSD8</li>
               <li><code>examples/src/pay-gasless.ts</code>: sign and relay in about 40 lines</li>
-              <li><code>web/src/app/checkout/page.tsx</code>: both modes in the UI</li>
             </ol>
           </section>
 
@@ -402,7 +402,7 @@ pnpm example read-payments    # every Paid event, 1,000 blocks at a time
             <ul>
               <li>Contract addresses on Aevum testnet (<code>44005</code>), with explorer links.</li>
               <li>A link to the exact commit you deployed.</li>
-              <li>A few transaction hashes that show your app working. The receipt and activity pages show them.</li>
+              <li>A few transaction hashes that show your app working. The tx strip on the Send page shows them, with explorer links.</li>
             </ul>
             <h3>Before you submit</h3>
             <ul className="checklist">
