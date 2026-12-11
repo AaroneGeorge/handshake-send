@@ -3,7 +3,7 @@
 Captions are burned into the picture. Voice is optional: the captions carry the whole story. Every beat below has
 the exact caption text, the click path, and an optional voice line.
 
-Amounts and roles are fixed (they come from the build brief): Alice sends 0.10, trust cap 0.25, a direct 0.20, then
+Amounts and roles are fixed: Alice sends 0.10, trust cap 0.25, a direct 0.20, then
 0.40 held again. Mandate: 0.30 per payment, 0.50 per day, 1.00 budget, 1 hour. Invoices: #1 Bob Design 0.10 (approved
 payee), #2 "Bob Design" 0.10 but with the lookalike address, #3 Bob Design 0.90.
 
@@ -100,14 +100,14 @@ The live contract page: https://explorer-test.qday.info/address/0xb8F76538030e71
 2. Open `https://explorer-test.qday.info/address/<HandshakeSend>`: the verified contract badge, then the Logs tab with `Refused` events (6 s).
 3. Cut to the "also tested" caption over the explorer or the feed, then the close card.
 
-## Recording plan (1280x720, shared server Chrome)
+## Recording plan (1280x720)
 
-1. Use the `server-browser` skill. Resize the Chrome window to exactly 1280x720 and place it at the top left of the display (`mcp__browser__browser_resize` to 1280x720). Close every other tab and the bookmarks bar. Set page zoom to 110 percent so the three panes and the tx strip stay legible; set it back to 100 percent on the explorer.
-2. Check the display size with `lechu-browser-record screenshot`. The recorder captures the whole display (:99), including wallet popups. This demo uses server-side burner keys, so no popup should appear. If the display is larger than 1280x720, crop to the window afterward (step 7).
+1. Set the browser window to exactly 1280x720. Close every other tab and the bookmarks bar. Set page zoom to 110 percent so the three panes and the tx strip stay legible; set it back to 100 percent on the explorer.
+2. Take one test screenshot to check the capture area. This demo signs with server-side burner keys, so no wallet popup should appear. If the capture is larger than 1280x720, crop to the window afterward (step 7).
 3. Open the tabs in this order so you can switch with keys: 1 the app, 2 the failed-BadCode explorer page (opens in beat 3, step 6), 3 the A12 explorer page, 4 the contract address page. Pre-open 3 and 4.
 4. Dry run once without recording, with a stopwatch, using the times above. Trim beat 3 first if you run over.
-5. Record: `lechu-browser-record start handshake-send --fps 30 --max-min 4`. Do the beats in order. Speak the voice lines live only if they are ready; otherwise record silent. Stop with `lechu-browser-record stop`.
-6. Trim: `lechu-browser-record trim <file> <start> <end>` to remove the lead-in and tail. Cut dead waits (a transaction taking a few seconds) with `ffmpeg` concat rather than speeding up.
+5. Record the screen at 30 fps. Do the beats in order. Speak the voice lines live only if they are ready; otherwise record silent.
+6. Trim the lead-in and tail with `ffmpeg`. Cut dead waits (a transaction taking a few seconds) with `ffmpeg` concat rather than speeding up.
 7. Burn the captions and crop in one pass with `ffmpeg`, using the SRT below saved as `captions.srt`:
 
    ```bash

@@ -292,7 +292,7 @@ POST /api/agent/run
 {
   "outcome": "Held",
   "reason": "NEW_PAYEE",
-  "plain": "Not an approved payee: 0x204E...A5B5 is not the saved address for Bob Design",
+  "plain": "Held for you: new address, not an approved payee: 0x204E...A5B5 is not the saved address for Bob Design",
   "holdId": "0x5e02...a8b1",
   "txHash": "0x07d4...6f13"
 }
