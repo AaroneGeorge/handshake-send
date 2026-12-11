@@ -32,6 +32,10 @@ import { errorPlain, HOLD_STATE, longAddr, tokenErrorPlain } from "@/lib/handsha
 
 export const MAX_BODY_BYTES = 8 * 1024;
 const PER_IP_PER_MINUTE = 30;
+const DEMO_PER_IP_PER_MINUTE = 10;
+const MAX_TX_PER_DAY = 400; // every tx this process sends, all callers, per UTC day
+const MAX_TX_PER_MINUTE = 40;
+const LIMIT_PLAIN = "The demo relayer has hit its limit; try again later";
 const MIN_RELAYER_WEI = 50_000_000_000_000_000n; // 0.05 tQDAY
 const FORCED_GAS = 300_000n;
 
@@ -82,7 +86,11 @@ export function rateLimited(req: Request, perMinute = PER_IP_PER_MINUTE, scope =
   return limited;
 }
 
-/** Clients can write any X-Forwarded-For; only the last entry (appended by our own proxy) is trusted. */
+/**
+ * Clients can write any X-Forwarded-For; only the last entry (appended by our own proxy) is trusted. On the public
+ * host, the Tailscale Funnel sidecar in front of the app OVERWRITES X-Forwarded-For with the real visitor IP
+ * (verified on that server), so the last entry is the visitor there. Elsewhere set TRUSTED_IP_HEADER.
+ */
 export function clientIp(req: Request): string {
   const trusted = process.env.TRUSTED_IP_HEADER?.trim().toLowerCase();
   if (trusted) return req.headers.get(trusted)?.split(",")[0]?.trim() || "unknown";
@@ -92,6 +100,12 @@ export function clientIp(req: Request): string {
 }
 
 /** Rate limit + size limit + JSON parse. Throws a Refusal the route turns into a response. */
+/** /api/demo/* signs with the demo keys: an extra, tighter per-IP limit (10 a minute) on top of readBody's. */
+export async function readDemoBody(req: Request): Promise<Record<string, unknown>> {
+  if (rateLimited(req, DEMO_PER_IP_PER_MINUTE, "demo")) throw new Refusal(LIMIT_PLAIN, 429, "RateLimited");
+  return readBody(req);
+}
+
 export async function readBody(req: Request): Promise<Record<string, unknown>> {
   if (rateLimited(req)) throw new Refusal("Too many requests. Wait a minute and try again.", 429, "RateLimited");
   const len = Number(req.headers.get("content-length") ?? 0);
@@ -253,7 +267,8 @@ export async function once<T>(key: string, fn: () => Promise<T>): Promise<T> {
   if (running) return running as Promise<T>;
   const p = fn()
     .then((r) => {
-      done.set(key, r);
+      // A reverted tx is not a result worth repeating: the next identical call may simulate and send again.
+      if ((r as { status?: string } | null)?.status !== "reverted") done.set(key, r);
       if (done.size > 2000) done.delete(done.keys().next().value as string);
       return r;
     })
@@ -284,6 +299,23 @@ interface SendArgs {
   ctx?: { receiver?: string; state?: string };
   /** Sender. Default: the relayer (checked for gas first). Demo roles send their own txs (e.g. revokeTrust). */
   from?: PrivateKeyAccount;
+}
+
+/** Process-wide send budget: at most 400 txs per UTC day and 40 per rolling minute, whoever asks. */
+let budgetDay = "";
+let sentToday = 0;
+const sentTimes: number[] = [];
+function takeSendBudget() {
+  const now = Date.now();
+  const day = new Date(now).toISOString().slice(0, 10);
+  if (day !== budgetDay) {
+    budgetDay = day;
+    sentToday = 0;
+  }
+  while (sentTimes.length && now - sentTimes[0] > 60_000) sentTimes.shift();
+  if (sentToday >= MAX_TX_PER_DAY || sentTimes.length >= MAX_TX_PER_MINUTE) throw new Refusal(LIMIT_PLAIN, 429, "RelayerLimit");
+  sentToday++;
+  sentTimes.push(now);
 }
 
 const DROP_CHECK_MS = 25_000;
@@ -328,9 +360,8 @@ export async function send(a: SendArgs): Promise<SendResult> {
     }
     const wallet = walletFor(acct);
     const data = encodeFunctionData({ abi: a.abi, functionName: a.functionName, args: a.args });
+    takeSendBudget();
     const signAndSend = async () => {
-      // Another process may share this key (scripts, a second server): always start from the chain's pending nonce.
-      resetNonce();
       const req = await wallet.prepareTransactionRequest({
         account: acct,
         chain,
@@ -346,6 +377,10 @@ export async function send(a: SendArgs): Promise<SendResult> {
     try {
       return await signAndSend();
     } catch (e) {
+      // The nonce manager counts locally. Re-read the chain's pending nonce only when it is proven wrong: a nonce
+      // error (another process used this key), or a broadcast that failed after a nonce was handed out (else the
+      // next tx would leave a gap and never mine). A dropped tx resets it below.
+      resetNonce();
       if (e instanceof BaseError && /nonce/i.test(e.message)) return await signAndSend();
       throw e;
     }

@@ -3,7 +3,7 @@ import { acceptTypedData, deadlineIn, ZERO_HASH } from "@/lib/handshake";
 import { demoAccount } from "../../_relayer/demo";
 import { relayAccept } from "../../_relayer/ops";
 import { bytes32 } from "../../_relayer/parse";
-import { contract, failFrom, json, readBody, readHold, Refusal } from "../../_relayer/rails";
+import { contract, failFrom, json, readDemoBody, readHold, Refusal } from "../../_relayer/rails";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: Request) {
   try {
-    const body = await readBody(req);
+    const body = await readDemoBody(req);
     const as = body.as === "bob" || body.as === "mallory" ? body.as : null;
     if (!as) throw new Refusal('"as" must be "bob" or "mallory".', 400);
     const holdId = bytes32(body.holdId, "holdId");

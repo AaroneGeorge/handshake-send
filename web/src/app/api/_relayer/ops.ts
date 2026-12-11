@@ -105,9 +105,18 @@ export async function relayDeposit(p: HoldParams, codeCommit: Hex, auth: AuthSig
       label: (res) => ((res as [Hex, boolean] | undefined)?.[1] ? "Paid direct (trusted pair)" : "Held for the receiver"),
       holdId,
     });
-    const direct = Boolean((r.result as [Hex, boolean] | undefined)?.[1]);
     recordHoldTx(holdId, "deposit", r.txHash);
-    rememberHold(holdId, p.receiver);
+    if (r.status === "reverted")
+      throw new Refusal("The payment transaction reverted on chain; nothing moved. Please try again.", 422, "Reverted", {
+        txHash: r.txHash,
+      });
+    rememberHold(holdId, p.receiver, p.sender);
+    // The mode is what the chain now says, not a guess: confirmed → read the hold; still pending → the simulation.
+    let direct = Boolean((r.result as [Hex, boolean] | undefined)?.[1]);
+    if (r.status === "confirmed") {
+      const h = await readHold(holdId);
+      if (h.state !== 0) direct = h.state === 2 && h.expiry === h.createdAt;
+    }
     return { holdId, mode: direct ? "direct" : "held", txHash: r.txHash, status: r.status };
   });
 }
@@ -198,9 +207,11 @@ export function assertHeld(h: ChainHold) {
 
 // ------------------------------------------------------------------ hold index (for inboxes)
 
-const known = new Map<string, { holdId: Hex; receiver: Address; seenAt: number }>();
-function rememberHold(holdId: Hex, receiver: Address) {
-  if (!known.has(holdId.toLowerCase())) known.set(holdId.toLowerCase(), { holdId, receiver, seenAt: Date.now() });
+const known = new Map<string, { holdId: Hex; receiver: Address; payer?: Address; seenAt: number }>();
+function rememberHold(holdId: Hex, receiver: Address, payer?: Address) {
+  const k = known.get(holdId.toLowerCase());
+  if (!k) known.set(holdId.toLowerCase(), { holdId, receiver, payer, seenAt: Date.now() });
+  else if (payer && !k.payer) k.payer = payer;
 }
 
 const holdCreated = parseAbiItem(
@@ -220,14 +231,16 @@ async function scan() {
     try {
       const head = await publicClient.getBlockNumber();
       let from = scannedTo === null ? (deployBlock > 0n ? deployBlock : head > 5000n ? head - 5000n : 0n) : scannedTo + 1n;
-      if (head - from > 20_000n) from = head - 20_000n; // never a huge backfill on a public RPC
+      // With a known deploy block, read every log since it (the reset needs the full set). Without one, never a huge
+      // backfill on a public RPC.
+      if (deployBlock === 0n && head - from > 20_000n) from = head - 20_000n;
       for (let start = from; start <= head; start += 1000n) {
         const end = start + 999n > head ? head : start + 999n;
         const logs = await publicClient.getLogs({ address: contract(), events: [holdCreated, paidDirect], fromBlock: start, toBlock: end });
         for (const l of logs) {
-          const a = l.args as { holdId?: Hex; receiver?: Address };
+          const a = l.args as { holdId?: Hex; receiver?: Address; payer?: Address; sender?: Address };
           if (a.holdId && a.receiver) {
-            rememberHold(a.holdId, a.receiver);
+            rememberHold(a.holdId, a.receiver, a.payer ?? a.sender);
             const t = holdTxsOf(a.holdId);
             if (!t.deposit && l.transactionHash) recordHoldTx(a.holdId, "deposit", l.transactionHash);
           }
@@ -259,6 +272,14 @@ export function holdView(holdId: Hex, h: ChainHold): HoldView {
     secondsLeft: h.state === 1 ? Math.max(0, h.expiry - Math.floor(Date.now() / 1000)) : 0,
     txs: holdTxsOf(holdId),
   };
+}
+
+/** Every hold still Held whose payer is `payer`, from all logs since the deploy block (not only the recent ones). */
+export async function openHoldsOf(payer: Address): Promise<HoldView[]> {
+  await scan();
+  const mine = [...known.values()].filter((k) => !k.payer || k.payer.toLowerCase() === payer.toLowerCase());
+  const views = await Promise.all(mine.map(async (k) => holdView(k.holdId, await readHold(k.holdId))));
+  return views.filter((v) => v.state === 1 && v.payer.toLowerCase() === payer.toLowerCase());
 }
 
 /** The most recent holds (newest first) with live chain state, optionally only those to `receivers`. */

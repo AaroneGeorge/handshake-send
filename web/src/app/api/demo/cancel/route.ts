@@ -3,7 +3,7 @@ import { cancelTypedData, deadlineIn, sameAddr } from "@/lib/handshake";
 import { demoAccount } from "../../_relayer/demo";
 import { relayCancel } from "../../_relayer/ops";
 import { bytes32 } from "../../_relayer/parse";
-import { contract, failFrom, json, readBody, readHold, Refusal } from "../../_relayer/rails";
+import { contract, failFrom, json, readDemoBody, readHold, Refusal } from "../../_relayer/rails";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 /** POST /api/demo/cancel {holdId}: Alice signs an EIP-712 Cancel; the relayer submits cancelWithSig. */
 export async function POST(req: Request) {
   try {
-    const body = await readBody(req);
+    const body = await readDemoBody(req);
     const holdId = bytes32(body.holdId, "holdId");
     const alice = demoAccount("alice");
     const h = await readHold(holdId);

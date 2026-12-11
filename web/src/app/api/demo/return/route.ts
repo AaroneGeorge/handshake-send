@@ -4,7 +4,7 @@ import { deadlineIn, DUST, random32, transferAuthTypedData } from "@/lib/handsha
 import { demoAccount } from "../../_relayer/demo";
 import { relayTransfer } from "../../_relayer/ops";
 import { uint } from "../../_relayer/parse";
-import { failFrom, json, readBody, Refusal } from "../../_relayer/rails";
+import { failFrom, json, readDemoBody, Refusal } from "../../_relayer/rails";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 /** POST /api/demo/return {amount}: Bob gives test tUSD8 back to Alice (EIP-3009 transferWithAuthorization, relayed). */
 export async function POST(req: Request) {
   try {
-    const body = await readBody(req);
+    const body = await readDemoBody(req);
     const bob = demoAccount("bob");
     const alice = demoAccount("alice");
     const value = uint(body.amount, "amount");

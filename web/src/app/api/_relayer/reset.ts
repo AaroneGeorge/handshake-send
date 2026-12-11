@@ -2,9 +2,9 @@ import "server-only";
 import type { PrivateKeyAccount } from "viem/accounts";
 import { erc20Abi, handshakeSendAbi } from "@aevum-kit/aevum";
 import { chain, publicClient, tokenAddress } from "@/lib/server/chain";
-import { cancelTypedData, deadlineIn, DUST, fmtAmount, random32, sameAddr, transferAuthTypedData } from "@/lib/handshake";
+import { cancelTypedData, deadlineIn, DUST, fmtAmount, random32, transferAuthTypedData } from "@/lib/handshake";
 import { demoAccount } from "./demo";
-import { recentHolds, relayCancel, relayTransfer } from "./ops";
+import { openHoldsOf, relayCancel, relayTransfer } from "./ops";
 import { contract, decodeError, handshakeAbi, logTx, Refusal, send } from "./rails";
 
 /**
@@ -55,7 +55,7 @@ async function run(alice: PrivateKeyAccount, bob: PrivateKeyAccount, mallory: Pr
   progress("started");
 
   // 1. Cancel Alice's open payments.
-  const open = (await recentHolds(60)).filter((h) => h.state === 1 && sameAddr(h.payer, alice.address));
+  const open = await openHoldsOf(alice.address);
   if (open.length === 0) progress("no open payments to cancel");
   for (const h of open) {
     await step(`cancel ${fmtAmount(h.amount)}`, async () => {

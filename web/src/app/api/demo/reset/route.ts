@@ -1,5 +1,5 @@
 import { startReset } from "../../_relayer/reset";
-import { failFrom, json, readBody } from "../../_relayer/rails";
+import { failFrom, json, readDemoBody } from "../../_relayer/rails";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: Request) {
   try {
-    await readBody(req);
+    await readDemoBody(req);
     return json(startReset(), 202);
   } catch (e) {
     return failFrom(e);

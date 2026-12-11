@@ -3,10 +3,13 @@ import { computeNonce, deadlineIn, depositAuthTypedData, type HoldParams } from 
 import { allowedDemoReceiver, demoAccount } from "../../_relayer/demo";
 import { holdIdOf, relayDeposit, splitSig } from "../../_relayer/ops";
 import { address, bytes32, uint } from "../../_relayer/parse";
-import { contract, failFrom, json, readBody, Refusal } from "../../_relayer/rails";
+import { contract, failFrom, json, readDemoBody, Refusal } from "../../_relayer/rails";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const DEMO_DEFAULT_TIMEOUT_S = 15 * 60;
+const DEMO_MAX_TIMEOUT_S = 60 * 60;
 
 /**
  * POST /api/demo/send {receiver, amount, trustCap, timeout, codeCommit, salt}  (amounts in base units, 6 decimals)
@@ -15,7 +18,7 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: Request) {
   try {
-    const body = await readBody(req);
+    const body = await readDemoBody(req);
     const alice = demoAccount("alice");
     const receiver = address(body.receiver, "receiver");
     if (!allowedDemoReceiver(receiver))
@@ -24,10 +27,12 @@ export async function POST(req: Request) {
       sender: alice.address,
       receiver,
       amount: uint(body.amount, "amount"),
-      timeout: Number(uint(body.timeout, "timeout", 2n ** 40n - 1n)),
+      timeout: body.timeout === undefined ? DEMO_DEFAULT_TIMEOUT_S : Number(uint(body.timeout, "timeout", 2n ** 40n - 1n)),
       trustCap: uint(body.trustCap, "trustCap"),
       salt: bytes32(body.salt, "salt"),
     };
+    if (p.timeout > DEMO_MAX_TIMEOUT_S)
+      throw new Refusal("The demo holds a payment for at most 1 hour, so nothing stays stranded.", 400, "BadParams");
     const codeCommit = bytes32(body.codeCommit, "codeCommit");
     const holdId = holdIdOf(p);
     const validAfter = 0n;

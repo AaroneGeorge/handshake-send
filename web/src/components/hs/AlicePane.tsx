@@ -21,7 +21,6 @@ import { AddrPair, Badge, badgeOf, BalanceLine, CopyButton, fmtDuration, LadderC
 const TIMEOUTS = [
   { s: 900, label: "15 min" },
   { s: 3600, label: "1 hour" },
-  { s: 86400, label: "24 hours" },
 ];
 
 export function AlicePane() {
