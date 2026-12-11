@@ -190,7 +190,7 @@ Reason codes 1 to 8 map to checks 1 to 8 in the order the contract runs them (se
 
 ```mermaid
 flowchart LR
-  L0["L0 New: every payment is held"] -- "receiver accepts with the code" --> L1["L1 Handshaken: direct payments up to the pair cap, one direction, 30 days"]
+  L0["L0 New: every payment is held"] -- "receiver accepts with the code" --> L1["L1 Handshaken: direct payments up to the trust cap, one direction, 30 days"]
   L1 -- "owner key only, needs a live L1" --> L2["L2 Agent payee: agent pays up to the payee cap"]
   L1 -- "revokeTrust, expiry" --> L0
   L2 -- "removePayee, revokeTrust, mandate revoked or expired" --> L1
@@ -259,7 +259,7 @@ Every hash below comes from a real run on chain 44005 (2026-12-11): `pnpm e2e` f
 
 | # | Workflow | What happens | Transactions |
 |---|---|---|---|
-| 1 | **First payment** | Alice sends 0.10 tUSD8 to Bob with a pair cap of 0.25. It is HELD. Bob opens the claim link and signs Accept. RELEASED. Alice to Bob is now L1. | hold [`0x2482d27c…`](https://explorer-test.qday.info/tx/0x2482d27c84d364d1d60bd1bfcd0010b3ee450edcf8678854cd5636b11ecbdda0), accept [`0xf5c9ba98…`](https://explorer-test.qday.info/tx/0xf5c9ba98ee7e7c257229723478d6a72158b22c0c0536bf0489550d44847f4176) |
+| 1 | **First payment** | Alice sends 0.10 tUSD8 to Bob with a trust cap of 0.25. It is HELD. Bob opens the claim link and signs Accept. RELEASED. Alice to Bob is now L1. | hold [`0x2482d27c…`](https://explorer-test.qday.info/tx/0x2482d27c84d364d1d60bd1bfcd0010b3ee450edcf8678854cd5636b11ecbdda0), accept [`0xf5c9ba98…`](https://explorer-test.qday.info/tx/0xf5c9ba98ee7e7c257229723478d6a72158b22c0c0536bf0489550d44847f4176) |
 | 2 | **Lookalike save** | Alice sends 0.10 to the lookalike. HELD. Mallory accepts without the code: `BadCode`. Bob sees the mismatch. Alice cancels. | hold [`0x3eaa30a7…`](https://explorer-test.qday.info/tx/0x3eaa30a7c3f89df6b67fc4977865df78239e6a6147498fd9f3b8d2f141f5e4e9), failed accept (`BadCode`) [`0x22b86409…`](https://explorer-test.qday.info/tx/0x22b86409fb847b1decb38826ddb43810c747e726121af974274ae9f1dfcfec90), cancel [`0x143bcb2f…`](https://explorer-test.qday.info/tx/0x143bcb2f50a5fd3e029578c997b7d20390fe3cccdba6ce4629167251b330136c) |
 | 3 | **Trusted send, then over cap** | Alice sends 0.20 to Bob: PAID DIRECT. Alice sends 0.40: over the 0.25 cap, HELD again, and she cancels it. | direct [`0x114e053b…`](https://explorer-test.qday.info/tx/0x114e053be05c1ae370d48a85064b4a33efdbd911df3a7637e546edad9f833ec9), held [`0xa390b870…`](https://explorer-test.qday.info/tx/0xa390b8709077b044225dea91104c07fd0c031ff0fe1624ddf0bfc55dbf7397cb), cancel [`0xc3cd80d4…`](https://explorer-test.qday.info/tx/0xc3cd80d4eb516b08d8a1208ae058faa3006b47c026f0ef87c8d278f975845c9e) |
 | 4 | **Agent under a mandate** | Mandate: 0.30 per payment, 0.50 per day, 1.00 budget, 1 hour. Owner promotes Bob. Invoice 1 (Bob Design, 0.10) PAID. Invoice 2 (same vendor name, lookalike address) HELD FOR OWNER, owner cancels. Invoice 3 (0.90) REFUSED over the cap. Revoke, then invoice 1 again: REFUSED, revoked. | mandate [`0x10ad3f79…`](https://explorer-test.qday.info/tx/0x10ad3f7998259c0895bfabb617292c62ca4e15af1dfb48733082da6ed43895a3), promote [`0x4d1d8042…`](https://explorer-test.qday.info/tx/0x4d1d804294360df7697f16d0260f471c7afefd34628a8180e93f6be6c218d90c), paid [`0x63b39b39…`](https://explorer-test.qday.info/tx/0x63b39b39f1d8c51dd7e71eadcb8de428e09cd9bf495a583cb7098a953772e3ce), held [`0xca784ead…`](https://explorer-test.qday.info/tx/0xca784eadf872d2378dbb11d93897f103172171a11b4b1b0757baba7daa88a8df), cancel [`0xd4243744…`](https://explorer-test.qday.info/tx/0xd4243744bd512dcf6053e018f84ab36faf6780c53c6ae79a513c06dd819d31c8), refused over cap [`0x780fb40a…`](https://explorer-test.qday.info/tx/0x780fb40a4e89d5934d0c13c853fb8dbfcb4a6db0bb0c26d08fb09c3356f00175), revoke [`0x4d0aadfa…`](https://explorer-test.qday.info/tx/0x4d0aadfacdca73b0252d4dee6222e53d58990b30b2736fd589e2d206b6a0946b), refused revoked [`0xe8d57fa1…`](https://explorer-test.qday.info/tx/0xe8d57fa187866e54dbe535a9f2d8cc66c324ecbba1a5bf630793ca82ab9dcbd7) |
@@ -363,7 +363,7 @@ A held agent request is **not escrowed**: the tokens stay in the owner's wallet.
 | Prompt injection or poisoned invoice reaching the agent | Covered for funds | A non-promoted address is only an owner-approval request. The agent cannot promote it. Cost of a successful injection: a held request in the owner's list, and a used slot in the budget until it is cancelled. |
 | Agent burns its 8 slots with dust holds | Partly | Dust is 0.01 or more, so it is not free in budget. "Cancel all pending" restores the slots. The owner has to notice. |
 | Compromised agent key | Partly | It can spend up to the caps to promoted payees until revoked. It cannot add payees, approve a code, change the mandate or release a hold. |
-| Compromised receiver key | Partly | After a handshake it can collect payments up to the pair cap until the trust expires (30 days) or is revoked. A first payment still needs the code. |
+| Compromised receiver key | Partly | After a handshake it can collect payments up to the trust cap until the trust expires (30 days) or is revoked. A first payment still needs the code. |
 | Malicious or failed relayer | Mostly | It cannot redirect funds, change a bound field or accept without a valid signature. It can refuse service. Direct `cancel` and permissionless `refund` need no relayer, but a payer with no gas needs it for `cancelWithSig`. Refund at expiry is the only trustless exit. |
 | Mandate squatting (binding someone else's agent address) | Covered | `setMandate` needs the agent key's `Bind` signature. |
 | Replay or front-run of Accept | Covered | A hold leaves `Held` once. A front-runner only makes the release to the stored receiver happen sooner. |
@@ -523,7 +523,7 @@ The invariant test (`contracts/test/invariant/HandshakeInvariant.t.sol`) drives 
 2. **The pairing code is only as safe as the channel it travels through.** Send the link to a saved contact, not as a reply to the invoice thread. In a business email compromise the attacker sits in that thread. In person, scan the QR.
 3. **Receivers must be able to sign.** Exchange deposit addresses and custodial wallets cannot accept, so they are not protected. The same holds for wrong-network sends to an exchange.
 4. **The first payment waits for the receiver.** The default timeout is 24 hours, then anyone can refund the sender.
-5. **After a handshake, a compromised receiver key can collect up to the pair cap** until the trust expires (30 days) or either side revokes it.
+5. **After a handshake, a compromised receiver key can collect up to the trust cap** until the trust expires (30 days) or either side revokes it.
 6. **A compromised agent key can spend up to its caps** to promoted payees until the owner revokes.
 7. **Testnet only, unaudited.** Aevum testnet (44005). One relayer. Classical ECDSA signatures: the Aevum post-quantum precompiles are not live.
 8. **The code is public on chain after accept.** It is single-use and bound to that hold, so it gives nothing to anyone later.
