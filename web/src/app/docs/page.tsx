@@ -283,8 +283,8 @@ relayer → payWithAuthorization(...) → Checkout
                 nobody can front-run the signature into a plain transfer.
               </li>
               <li>
-                The contract doesn&apos;t know prices. Your app decides what an order costs (<code>priceOf</code> in{" "}
-                <code>web/src/lib/order.ts</code>) and checks <code>paymentOf(orderId)</code> <strong>and its amount</strong> before delivering.
+                The contract doesn&apos;t know prices. Your app decides what an order costs and checks <code>paymentOf(orderId)</code>{" "}
+                <strong>and its amount</strong> before delivering.
               </li>
             </ul>
             <p>
