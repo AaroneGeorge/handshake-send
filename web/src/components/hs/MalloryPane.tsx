@@ -9,7 +9,9 @@ export function MalloryPane() {
   const { state } = useDemo();
   const mallory = state?.roles.mallory;
   const bob = state?.roles.bob;
-  const mine = (state?.holds ?? []).filter((h) => mallory && sameAddr(h.receiver, mallory) && h.kind === 0);
+  const toMallory = (state?.holds ?? []).filter((h) => mallory && sameAddr(h.receiver, mallory) && h.kind === 0);
+  // Open holds first, then only the latest few settled ones (the public demo accumulates history).
+  const mine = [...toMallory.filter((h) => h.stateName === "Held"), ...toMallory.filter((h) => h.stateName !== "Held").slice(0, 3)];
 
   return (
     <Pane
