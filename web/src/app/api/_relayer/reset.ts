@@ -1,4 +1,5 @@
 import "server-only";
+import { zeroAddress, type Address } from "viem";
 import type { PrivateKeyAccount } from "viem/accounts";
 import { erc20Abi, handshakeSendAbi } from "@aevum-kit/aevum";
 import { chain, publicClient, tokenAddress } from "@/lib/server/chain";
@@ -9,14 +10,17 @@ import { contract, decodeError, handshakeAbi, logTx, Refusal, send } from "./rai
 
 /**
  * "Reset demo": puts the shared demo back to its starting point between judges' runs.
- *  1. Cancels every Held payment Alice made (cancelWithSig, relayed), so the money goes back to her.
+ *  1. Cancels every Held payment Alice made (cancelWithSig, relayed), so the money goes back to her. That includes
+ *     her agent's open requests: they are holds with Alice as payer (kind Agent), found by the same log scan.
  *  2. Alice calls revokeTrust(Bob) and revokeTrust(Mallory) (her own txs), so the next first send is held again.
- *  3. Bob and Mallory return all their tUSD8 to Alice (EIP-3009 transferWithAuthorization, relayed).
+ *  3. Alice calls revokeMandate() if her agent has a live mandate, then step 1 runs again for any request the agent
+ *     opened meanwhile.
+ *  4. Bob and Mallory return all their tUSD8 to Alice (EIP-3009 transferWithAuthorization, relayed).
  * Runs in the background; each step shows as a line in the tx strip. At most one run a minute, one at a time.
  */
 
 const MIN_GAP_MS = 60_000;
-const MIN_ALICE_GAS = 2_000_000_000_000_000n; // 0.002 tQDAY for two revokeTrust txs
+const MIN_ALICE_GAS = 2_000_000_000_000_000n; // 0.002 tQDAY for her own txs (two revokeTrust, one revokeMandate)
 
 let running = false;
 let lastStart = 0;
@@ -51,12 +55,9 @@ async function step(label: string, fn: () => Promise<void>) {
   }
 }
 
-async function run(alice: PrivateKeyAccount, bob: PrivateKeyAccount, mallory: PrivateKeyAccount) {
-  progress("started");
-
-  // 1. Cancel Alice's open payments.
+/** Cancels every Held hold Alice is the payer of (her sends and her agent's requests). Returns how many it tried. */
+async function cancelOpen(alice: PrivateKeyAccount): Promise<number> {
   const open = await openHoldsOf(alice.address);
-  if (open.length === 0) progress("no open payments to cancel");
   for (const h of open) {
     await step(`cancel ${fmtAmount(h.amount)}`, async () => {
       const deadline = deadlineIn(600);
@@ -64,6 +65,14 @@ async function run(alice: PrivateKeyAccount, bob: PrivateKeyAccount, mallory: Pr
       await relayCancel(h.holdId, deadline, signature);
     });
   }
+  return open.length;
+}
+
+async function run(alice: PrivateKeyAccount, bob: PrivateKeyAccount, mallory: PrivateKeyAccount) {
+  progress("started");
+
+  // 1. Cancel Alice's open payments, her agent's open requests included.
+  if ((await cancelOpen(alice)) === 0) progress("no open payments to cancel");
 
   // 2. Alice revokes her trust in Bob and in Mallory's lookalike (only where some trust or payee entry exists).
   const gas = await publicClient.getBalance({ address: alice.address });
@@ -92,7 +101,30 @@ async function run(alice: PrivateKeyAccount, bob: PrivateKeyAccount, mallory: Pr
     });
   }
 
-  // 3. Bob and Mallory give their test tUSD8 back to Alice.
+  // 3. Alice revokes her agent's mandate, then cancels any request the agent opened while steps 1 and 2 ran.
+  await step("revoke the agent mandate", async () => {
+    const c = contract();
+    const [m] = (await publicClient.readContract({
+      address: c,
+      abi: handshakeSendAbi,
+      functionName: "mandateOf",
+      args: [alice.address],
+    })) as unknown as readonly [{ agent: Address; revoked: boolean }, bigint, bigint];
+    if (m.agent === zeroAddress) return progress("Alice had no agent mandate");
+    if (m.revoked) return progress("Alice's agent mandate was already revoked");
+    if (gas < MIN_ALICE_GAS) throw new Refusal("Alice has no tQDAY for gas to revoke the mandate.", 503, "NoGas");
+    await send({
+      from: alice,
+      address: c,
+      abi: handshakeAbi,
+      functionName: "revokeMandate",
+      args: [],
+      event: "Reset: Alice revoked her agent's mandate",
+    });
+  });
+  await cancelOpen(alice);
+
+  // 4. Bob and Mallory give their test tUSD8 back to Alice.
   for (const [name, who] of [
     ["Bob", bob],
     ["Mallory", mallory],

@@ -26,7 +26,7 @@ export function DemoShell() {
   async function resetDemo() {
     if (
       !window.confirm(
-        "Reset the demo for everyone? This cancels Alice's open payments, revokes her trust in Bob and Mallory, and sends Bob's and Mallory's test tUSD8 back to Alice.",
+        "Reset the demo for everyone? This cancels Alice's open payments and her agent's requests, revokes her trust in Bob and Mallory and her agent's mandate, and sends Bob's and Mallory's test tUSD8 back to Alice.",
       )
     )
       return;
