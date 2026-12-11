@@ -18,8 +18,26 @@ const BADGE_CLASS: Record<BadgeKind, string> = {
   SENDING: "info",
 };
 
+const BADGE_ICON: Record<BadgeKind, string> = {
+  HELD: "◷",
+  RELEASED: "✓",
+  "PAID DIRECT": "✓",
+  CANCELLED: "↺",
+  REFUNDED: "↺",
+  EXPIRED: "◌",
+  REFUSED: "✕",
+  SENDING: "↗",
+};
+
 export function Badge({ kind }: { kind: BadgeKind }) {
-  return <span className={`hs-badge ${BADGE_CLASS[kind]}`}>{kind}</span>;
+  return (
+    <span className={`hs-badge ${BADGE_CLASS[kind]}`}>
+      <span className="hs-badge-i" aria-hidden="true">
+        {BADGE_ICON[kind]}
+      </span>
+      {kind}
+    </span>
+  );
 }
 
 export function badgeOf(h: HoldView | undefined, fallback: BadgeKind = "SENDING"): BadgeKind {
@@ -160,12 +178,24 @@ export function LadderChip({ trust, amount, now }: { trust: TrustView | null | u
   );
 }
 
-export function CopyButton({ text, label = "Copy", className = "btn small secondary" }: { text: string; label?: string; className?: string }) {
+export function CopyButton({
+  text,
+  label = "Copy",
+  className = "btn small secondary",
+  ariaLabel,
+}: {
+  text: string;
+  label?: string;
+  className?: string;
+  ariaLabel?: string;
+}) {
   const [done, setDone] = useState(false);
   return (
     <button
       type="button"
       className={className}
+      aria-label={ariaLabel}
+      title={ariaLabel}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
@@ -176,7 +206,7 @@ export function CopyButton({ text, label = "Copy", className = "btn small second
         setTimeout(() => setDone(false), 1500);
       }}
     >
-      {done ? "Copied" : label}
+      {done ? (ariaLabel ? "✓" : "Copied") : label}
     </button>
   );
 }
