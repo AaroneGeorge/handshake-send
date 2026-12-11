@@ -106,11 +106,24 @@ export function AgentConsole() {
           <p className="eyebrow" style={{ marginBottom: 4 }}>
             Owner console · Alice {st?.network === "fork" ? "· local fork" : ""}
           </p>
-          <h1 className={s.title}>AI payments agent</h1>
+          <h1 className={`${s.title} ${s.titleRow}`}>
+            <span className="hs-avatar agent" aria-hidden="true">
+              AI
+            </span>
+            AI payments agent
+          </h1>
           <p className={s.lede}>
             The agent pays invoices from your wallet only within the limits you sign. New addresses wait for you, and it can never move
             anyone up the trust ladder.
           </p>
+          <div className={s.roles} aria-label="Who is who">
+            <span>
+              <span className="hs-avatar xs alice" aria-hidden="true">A</span> Alice (owner): signs the mandate, promotes payees
+            </span>
+            <span>
+              <span className="hs-avatar xs agent" aria-hidden="true">AI</span> Agent: pays within the mandate, never widens trust
+            </span>
+          </div>
         </div>
         <div className={s.headActions}>
           <button

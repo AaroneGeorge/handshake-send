@@ -104,3 +104,11 @@
 .status { font-size: 13px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface-2); }
 .statusBad { border-color: var(--bad-line); background: var(--bad-bg); color: #f0c4c4; }
 .statusGood { border-color: var(--good-line); background: var(--good-bg); color: #9bebc4; }
+
+/* refresh */
+.titleRow { display: flex; align-items: center; gap: 12px; }
+.titleRow :global(.hs-avatar) { flex: 0 0 36px; height: 36px; font-size: 13px; }
+.roles { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 13px; color: var(--text-muted); }
+.roles > span { display: inline-flex; align-items: center; gap: 7px; }
+.card { box-shadow: var(--shadow); }
+.input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px rgba(2, 87, 255, 0.25); }
