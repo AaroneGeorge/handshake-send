@@ -1,12 +1,16 @@
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { NextResponse } from "next/server";
 import {
   BaseError,
   ContractFunctionRevertedError,
   HttpRequestError,
+  InvalidInputRpcError,
+  InvalidParamsRpcError,
   TimeoutError,
   WaitForTransactionReceiptTimeoutError,
   encodeFunctionData,
+  keccak256,
   type Abi,
   type Address,
   type Hex,
@@ -34,8 +38,11 @@ export const MAX_BODY_BYTES = 8 * 1024;
 const PER_IP_PER_MINUTE = 30;
 const DEMO_PER_IP_PER_MINUTE = 10;
 const MAX_TX_PER_DAY = 400; // every tx this process sends, all callers, per UTC day
+const RESET_RESERVE = 30; // the last 30 of those are kept for Reset demo, so a reset can always run
 const MAX_TX_PER_MINUTE = 40;
+const PER_IP_PER_DAY = 60; // POSTs to /api/demo/* and /api/agent/* per client IP per UTC day (each sends at most one tx; Reset is once a minute)
 const LIMIT_PLAIN = "The demo relayer has hit its limit; try again later";
+const IP_DAY_PLAIN = "Daily demo limit reached for your connection; try again tomorrow";
 const MIN_RELAYER_WEI = 50_000_000_000_000_000n; // 0.05 tQDAY
 const FORCED_GAS = 300_000n;
 
@@ -86,6 +93,21 @@ export function rateLimited(req: Request, perMinute = PER_IP_PER_MINUTE, scope =
   return limited;
 }
 
+/** Per-IP daily cap on the POSTs that make the relayer sign and send, so one visitor can't use up the day's budget. */
+let ipDay = "";
+const ipCounts = new Map<string, number>();
+export function takeIpDaily(req: Request) {
+  const day = new Date().toISOString().slice(0, 10);
+  if (day !== ipDay) {
+    ipDay = day;
+    ipCounts.clear();
+  }
+  const ip = clientIp(req);
+  const n = ipCounts.get(ip) ?? 0;
+  if (n >= PER_IP_PER_DAY) throw new Refusal(IP_DAY_PLAIN, 429, "DailyLimit");
+  ipCounts.set(ip, n + 1);
+}
+
 /**
  * Clients can write any X-Forwarded-For; only the last entry (appended by our own proxy) is trusted. On the public
  * host, the Tailscale Funnel sidecar in front of the app OVERWRITES X-Forwarded-For with the real visitor IP
@@ -103,6 +125,7 @@ export function clientIp(req: Request): string {
 /** /api/demo/* signs with the demo keys: an extra, tighter per-IP limit (10 a minute) on top of readBody's. */
 export async function readDemoBody(req: Request): Promise<Record<string, unknown>> {
   if (rateLimited(req, DEMO_PER_IP_PER_MINUTE, "demo")) throw new Refusal(LIMIT_PLAIN, 429, "RateLimited");
+  takeIpDaily(req);
   return readBody(req);
 }
 
@@ -160,6 +183,25 @@ export interface Decoded {
   plain: string;
 }
 
+const RPC_BUSY_PLAIN = "The network rejected the request; please try again in a moment";
+
+/**
+ * RPC failures about the network, not the request. Aevum's RPC gateway answers -32000 with "dial tcp …: connection
+ * refused" when its backend node is briefly unreachable, which viem reports as InvalidInputRpcError ("Missing or
+ * invalid parameters") and does not retry by itself. Contract reverts are never transient.
+ */
+export function isTransientRpc(e: unknown): boolean {
+  if (!(e instanceof BaseError)) return e instanceof Error && /fetch failed|ECONNREFUSED|ECONNRESET|socket hang up/i.test(e.message);
+  if (e.walk((x) => x instanceof ContractFunctionRevertedError)) return false;
+  if (e.walk((x) => x instanceof HttpRequestError || x instanceof TimeoutError || x instanceof InvalidParamsRpcError)) return true;
+  const msg = `${e.message} ${e.details ?? ""}`;
+  if (/connection refused|ECONNREFUSED|ECONNRESET|fetch failed|timed? ?out|nonce too low|bad gateway|service unavailable/i.test(msg)) return true;
+  return Boolean(e.walk((x) => x instanceof InvalidInputRpcError));
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const TRANSIENT_RETRY_MS = 1_500;
+
 export function decodeError(e: unknown, ctx: { receiver?: string; state?: string } = {}): Decoded {
   if (e instanceof Refusal) return { status: e.status, code: e.code, plain: e.plain };
   if (e instanceof BaseError) {
@@ -182,7 +224,9 @@ export function decodeError(e: unknown, ctx: { receiver?: string; state?: string
     if (t) return { status: 422, code: "TokenRefused", plain: t };
     if (e.walk((x) => x instanceof HttpRequestError || x instanceof TimeoutError) || /fetch failed|ECONNREFUSED/i.test(msg))
       return { status: 503, code: "RpcDown", plain: "The chain's RPC is not answering. Try again in a minute." };
-    return { status: 502, code: "ChainError", plain: e.shortMessage };
+    // Any other RPC error (never the raw "Missing or invalid parameters" text from the node).
+    console.error("[relayer] rpc", e.shortMessage, e.details ?? "");
+    return { status: 503, code: "RpcBusy", plain: RPC_BUSY_PLAIN };
   }
   if (e instanceof Error && /fetch failed|ECONNREFUSED/i.test(e.message))
     return { status: 503, code: "RpcDown", plain: "The chain's RPC is not answering. Try again in a minute." };
@@ -301,11 +345,20 @@ interface SendArgs {
   from?: PrivateKeyAccount;
 }
 
-/** Process-wide send budget: at most 400 txs per UTC day and 40 per rolling minute, whoever asks. */
+/** Txs sent inside withReserve() (Reset demo) may use the last RESET_RESERVE of the day's budget. */
+const reserveCtx = new AsyncLocalStorage<boolean>();
+export function withReserve<T>(fn: () => Promise<T>): Promise<T> {
+  return reserveCtx.run(true, fn);
+}
+
+/**
+ * Process-wide send budget: at most 400 txs per UTC day and 40 per rolling minute, whoever asks. Ordinary sends stop
+ * at 370; the last 30 are for Reset demo.
+ */
 let budgetDay = "";
 let sentToday = 0;
 const sentTimes: number[] = [];
-function takeSendBudget() {
+function takeSendBudget(reserved: boolean) {
   const now = Date.now();
   const day = new Date(now).toISOString().slice(0, 10);
   if (day !== budgetDay) {
@@ -313,7 +366,8 @@ function takeSendBudget() {
     sentToday = 0;
   }
   while (sentTimes.length && now - sentTimes[0] > 60_000) sentTimes.shift();
-  if (sentToday >= MAX_TX_PER_DAY || sentTimes.length >= MAX_TX_PER_MINUTE) throw new Refusal(LIMIT_PLAIN, 429, "RelayerLimit");
+  const dayCap = reserved ? MAX_TX_PER_DAY : MAX_TX_PER_DAY - RESET_RESERVE;
+  if (sentToday >= dayCap || sentTimes.length >= MAX_TX_PER_MINUTE) throw new Refusal(LIMIT_PLAIN, 429, "RelayerLimit");
   sentToday++;
   sentTimes.push(now);
 }
@@ -345,6 +399,7 @@ async function knownToNode(hash: Hex): Promise<boolean> {
  * once; if it is still unknown, the nonce manager is reset and the caller gets a plain "dropped, retry" error.
  */
 export async function send(a: SendArgs): Promise<SendResult> {
+  const reserved = reserveCtx.getStore() === true;
   const acct = a.from ?? (await relayer());
   const call = { address: a.address, abi: a.abi, functionName: a.functionName, args: a.args } as const;
   const resetNonce = () => nonceManager.reset({ address: acct.address, chainId: chain.id });
@@ -352,7 +407,13 @@ export async function send(a: SendArgs): Promise<SendResult> {
   const { hash, raw } = await serial(async () => {
     if (!a.force) {
       try {
-        result = await simulate(call, acct.address);
+        try {
+          result = await simulate(call, acct.address);
+        } catch (e) {
+          if (!isTransientRpc(e)) throw e;
+          await sleep(TRANSIENT_RETRY_MS);
+          result = await simulate(call, acct.address); // once more, on the chain's state as it is now
+        }
       } catch (e) {
         const d = decodeError(e, a.ctx);
         throw new Refusal(d.plain, d.status, d.code);
@@ -360,8 +421,10 @@ export async function send(a: SendArgs): Promise<SendResult> {
     }
     const wallet = walletFor(acct);
     const data = encodeFunctionData({ abi: a.abi, functionName: a.functionName, args: a.args });
-    takeSendBudget();
+    takeSendBudget(reserved);
+    let signed: Hex | null = null;
     const signAndSend = async () => {
+      signed = null;
       const req = await wallet.prepareTransactionRequest({
         account: acct,
         chain,
@@ -371,17 +434,39 @@ export async function send(a: SendArgs): Promise<SendResult> {
         ...(a.force ? { gas: FORCED_GAS } : {}),
       });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const signed = (await wallet.signTransaction(req as any)) as Hex;
+      signed = (await wallet.signTransaction(req as any)) as Hex;
       return { hash: await publicClient.sendRawTransaction({ serializedTransaction: signed }), raw: signed };
     };
     try {
       return await signAndSend();
     } catch (e) {
+      const nonceError = e instanceof BaseError && /nonce/i.test(e.message);
+      // The broadcast itself failed on the network: the node may have taken it anyway, so send the very same signed
+      // tx again rather than a new one with the next nonce (which could pay twice).
+      const raw = signed as Hex | null;
+      if (raw && !nonceError && isTransientRpc(e)) {
+        console.warn("[relayer] broadcast failed on the network, sending the same tx again:", e instanceof BaseError ? e.shortMessage : e);
+        await sleep(TRANSIENT_RETRY_MS);
+        try {
+          return { hash: await publicClient.sendRawTransaction({ serializedTransaction: raw }), raw };
+        } catch (e2) {
+          if (e2 instanceof BaseError && /already known|nonce too low/i.test(`${e2.message} ${e2.details ?? ""}`))
+            return { hash: keccak256(raw), raw };
+          resetNonce();
+          throw e2;
+        }
+      }
       // The nonce manager counts locally. Re-read the chain's pending nonce only when it is proven wrong: a nonce
-      // error (another process used this key), or a broadcast that failed after a nonce was handed out (else the
-      // next tx would leave a gap and never mine). A dropped tx resets it below.
+      // error (another process used this key), or a send that failed after a nonce was handed out (else the next tx
+      // would leave a gap and never mine). A dropped tx resets it below. Then retry once on a nonce error, or on a
+      // transient RPC failure before anything was broadcast: nonce, gas price and gas are all read again.
       resetNonce();
-      if (e instanceof BaseError && /nonce/i.test(e.message)) return await signAndSend();
+      if (nonceError) return await signAndSend();
+      if (isTransientRpc(e)) {
+        console.warn("[relayer] transient RPC error, retrying once:", e instanceof BaseError ? e.shortMessage : e);
+        await sleep(TRANSIENT_RETRY_MS);
+        return await signAndSend();
+      }
       throw e;
     }
   });

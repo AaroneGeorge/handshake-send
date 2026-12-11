@@ -11,7 +11,7 @@ import {
 } from "viem";
 import { handshakeAddress, isFork, publicClient, roleAccount, type Role } from "@/lib/server/chain";
 import { VENDOR, type InvoicePayee } from "@/lib/agent";
-import { handshakeAbi, rateLimited, Refusal, send } from "../../_relayer/rails";
+import { handshakeAbi, isTransientRpc, rateLimited, Refusal, send, takeIpDaily } from "../../_relayer/rails";
 
 /** Server side of the agent console: role lookups, one send path, and contract errors in plain words. */
 
@@ -105,6 +105,10 @@ export function toApiError(error: unknown, overrides: Record<string, string> = {
   const msg = error instanceof BaseError ? `${error.shortMessage} ${error.details ?? ""}` : error instanceof Error ? error.message : String(error);
   if (/insufficient funds/i.test(msg)) return new ApiError(422, "Not enough tQDAY for gas in this wallet.", "NoGas");
   if (/fetch failed|ECONNREFUSED|timed? ?out|HTTP request failed/i.test(msg)) return new ApiError(503, "The chain RPC is not answering. Try again.", "RpcDown");
+  if (isTransientRpc(error)) {
+    console.error("[agent] rpc", msg);
+    return new ApiError(503, "The network rejected the request; please try again in a moment", "RpcBusy");
+  }
   console.error("[agent]", error);
   return new ApiError(500, "Something went wrong. Try again.", "Internal");
 }
@@ -121,10 +125,11 @@ export function ok(data: unknown) {
   });
 }
 
-/** Every /api/agent POST signs with a demo key: at most 10 a minute per client IP. */
+/** Every /api/agent POST signs with a demo key: at most 10 a minute per client IP, plus the shared per-IP daily cap. */
 const AGENT_PER_IP_PER_MINUTE = 10;
 export function limit(req: Request) {
   if (rateLimited(req, AGENT_PER_IP_PER_MINUTE, "agent")) throw new ApiError(429, "Too many requests. Wait a minute and try again.", "RateLimited");
+  takeIpDaily(req);
 }
 
 /** Polled reads (state, feed): a looser per-IP limit, enough for a few tabs polling every 3 s. */
@@ -132,7 +137,7 @@ export function limitRead(req: Request) {
   if (rateLimited(req, 120, "agent-get")) throw new ApiError(429, "Too many requests. Wait a minute.", "RateLimited");
 }
 
-/** Rate limit (10 a minute per IP), size limit, JSON parse. */
+/** Rate limits (see limit), size limit, JSON parse. */
 export async function readBody(req: Request): Promise<Record<string, unknown>> {
   limit(req);
   const text = await req.text();

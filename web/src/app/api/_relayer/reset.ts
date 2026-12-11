@@ -6,7 +6,7 @@ import { chain, publicClient, tokenAddress } from "@/lib/server/chain";
 import { cancelTypedData, deadlineIn, DUST, fmtAmount, random32, transferAuthTypedData } from "@/lib/handshake";
 import { demoAccount } from "./demo";
 import { openHoldsOf, relayCancel, relayTransfer } from "./ops";
-import { contract, decodeError, handshakeAbi, logTx, Refusal, send } from "./rails";
+import { contract, decodeError, handshakeAbi, logTx, Refusal, send, withReserve } from "./rails";
 
 /**
  * "Reset demo": puts the shared demo back to its starting point between judges' runs.
@@ -41,7 +41,8 @@ export function startReset(): { started: true } {
   contract();
   running = true;
   lastStart = Date.now();
-  run(alice, bob, mallory)
+  // Reset may use the budget kept back from ordinary sends, so it still runs on a busy day.
+  withReserve(() => run(alice, bob, mallory))
     .catch((e) => progress(`stopped: ${decodeError(e).plain}`, "dropped"))
     .finally(() => (running = false));
   return { started: true };

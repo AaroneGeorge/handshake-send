@@ -39,7 +39,8 @@ export async function POST(req: Request) {
     if (!alice || !agent) throw new ApiError(503, "Alice's or the agent's key is not configured on the server.", "NoKey");
     const hs = hsAddress();
     const now = await chainNow();
-    const deadline = now + 3600n;
+    // The permit and the Bind are both used by setMandate in this same request: 10 minutes is plenty.
+    const deadline = now + 600n;
 
     const nonce = await publicClient.readContract({ address: tokenAddress, abi: nonceAbi, functionName: "nonces", args: [alice.address] });
     const permitSig = await alice.signTypedData({

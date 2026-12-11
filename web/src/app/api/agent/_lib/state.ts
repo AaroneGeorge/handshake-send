@@ -29,9 +29,17 @@ interface HoldView {
   codeCommit: Hex;
 }
 
+/** Holds that are Released, Cancelled or Refunded never change again: read them once, not on every 3 s poll. */
+const closedHolds = new Map<string, HoldView>();
+
 async function getHold(holdId: Hex): Promise<HoldView> {
+  const key = holdId.toLowerCase();
+  const done = closedHolds.get(key);
+  if (done) return done;
   const h = (await publicClient.readContract({ address: hsAddress(), abi: handshakeSendAbi, functionName: "getHold", args: [holdId] })) as unknown as HoldView;
-  return { ...h, expiry: Number(h.expiry), createdAt: Number(h.createdAt), state: Number(h.state), kind: Number(h.kind) };
+  const view = { ...h, expiry: Number(h.expiry), createdAt: Number(h.createdAt), state: Number(h.state), kind: Number(h.kind) };
+  if (view.state >= 2) closedHolds.set(key, view);
+  return view;
 }
 
 /** Agent requests of `owner` that are still Held (waiting for the owner, or approved and waiting for the receiver). */
