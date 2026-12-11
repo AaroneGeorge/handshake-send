@@ -54,7 +54,7 @@ import {
 } from "./lib";
 import type { PrivateKeyAccount } from "viem/accounts";
 
-type Verdict = "PASS" | "FAIL" | "FORK TEST";
+type Verdict = "PASS" | "FAIL" | "FOUNDRY";
 type AttackRow = { id: string; attack: string; expected: string; result: string; verdict: Verdict; hashes: string[]; note?: string };
 const rows: AttackRow[] = [];
 
@@ -65,8 +65,8 @@ function row(id: string, attack: string, expected: string, result: string, ok: b
 }
 
 function forkOnly(id: string, attack: string, expected: string, pointer: string) {
-  rows.push({ id, attack, expected, result: `fork test only: ${pointer}`, verdict: "FORK TEST", hashes: [] });
-  console.log(`FORK ${id} ${attack}: ${pointer}`);
+  rows.push({ id, attack, expected, result: `Foundry test only (needs time travel): ${pointer}`, verdict: "FOUNDRY", hashes: [] });
+  console.log(`FOUNDRY ${id} ${attack}: ${pointer}`);
 }
 
 /** An attack that must revert with `expected` (custom error name, or a substring of a string revert). */
@@ -323,7 +323,7 @@ async function main() {
   const end = await tusd8Balance(alice.address);
   const passed = rows.filter((r) => r.verdict === "PASS").length;
   const failed = rows.filter((r) => r.verdict === "FAIL").length;
-  const forkOnlyCount = rows.filter((r) => r.verdict === "FORK TEST").length;
+  const forkOnlyCount = rows.filter((r) => r.verdict === "FOUNDRY").length;
   const fundsBack = end === start.alice;
 
   console.log("");
@@ -331,7 +331,7 @@ async function main() {
     ["#", "attack", "expected", "result", "verdict", "tx"],
     rows.map((r) => [r.id, r.attack, r.expected, r.result, r.verdict, r.note ?? r.hashes.map((h) => (isLive ? txLink(h) : h)).join(" ")]),
   );
-  const summary = `${passed} PASS, ${failed} FAIL, ${forkOnlyCount} covered by fork tests only; Alice's tUSD8 ${fmtUsd(start.alice)} -> ${fmtUsd(end)} (${fundsBack ? "all funds back" : "NOT all funds back"})`;
+  const summary = `${passed} PASS, ${failed} FAIL, ${forkOnlyCount} covered by Foundry tests only (need time travel); Alice's tUSD8 ${fmtUsd(start.alice)} -> ${fmtUsd(end)} (${fundsBack ? "all funds back" : "NOT all funds back"})`;
   console.log(`\n${summary}\nGas spent (tQDAY): ${JSON.stringify(gasReport())}`);
 
   writeDoc(hs, summary);

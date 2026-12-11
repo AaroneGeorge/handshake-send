@@ -158,12 +158,17 @@ Behaviour shared by every endpoint:
 
 - **Simulation first.** The exact transaction is `eth_call`ed before it is sent. On a revert the relayer decodes the
   custom error, answers HTTP 422 and spends no gas.
-- **Idempotent by `holdId`.** A second identical call returns the first transaction hash. Sends go through one serial
-  queue (one nonce owner).
-- **Confirmation.** The relayer waits up to 30 s for the receipt. On timeout it re-reads `getHold` (the chain state is
-  the truth) and answers `pending` with the hash.
-- **Limits.** 30 requests per minute per IP, body at most 8 KB, relayed hold amount between 0.01 and 1 tUSD8, and a
-  refusal while the relayer holds less than 0.05 tQDAY.
+- **Idempotent by `holdId`.** A second identical call returns the first transaction hash. Reverted results are not
+  cached, so a retry after a revert is simulated again. Sends go through one serial queue (one nonce owner). The nonce
+  resets only after a nonce error, a failed broadcast or a dropped transaction.
+- **Confirmation.** The relayer waits up to 25 s for the receipt. If there is none and the node does not know the
+  transaction, it rebroadcasts the same signed transaction once. If it is still unknown 20 s later, the call answers
+  HTTP 503 `Dropped`: "The network dropped the transaction; please retry." There is no `getHold` re-read. A
+  transaction the node knows but has not mined yet is reported as `pending` with its hash.
+- **Limits.** 30 requests per minute per IP, and only 10 per minute per IP on `/api/demo/*`. The relayer process sends
+  at most 400 transactions per UTC day and 40 per minute across all callers. Body at most 8 KB, relayed hold amount
+  between 0.01 and 1 tUSD8, demo hold timeout at most 1 hour (default 15 minutes), and a refusal while the relayer
+  holds less than 0.05 tQDAY.
 
 | Endpoint | Body | Does | Returns |
 |---|---|---|---|
@@ -209,7 +214,7 @@ EIP-3009 nonce (see section 3), signs the authorization, and posts this. The cod
 { "holdId": "0xa7c3...19f0", "mode": "held", "txHash": "0x4be8...d210", "status": "confirmed" }
 ```
 
-`mode` is `"held"` for a first payment and `"direct"` when the pair is trusted and the amount is within the cap. `status` is `confirmed`, or `pending` when the receipt did not arrive within 30 s (the chain state is the truth; poll `GET /api/hold/:id`).
+`mode` is `"held"` for a first payment and `"direct"` when the pair is trusted and the amount is within the cap. `status` is `confirmed`, `reverted`, or `pending` when the node knows the transaction but it is not mined yet (poll `GET /api/hold/:id`). A transaction the network dropped answers 503 `Dropped` instead.
 
 ### `POST /api/accept`
 
@@ -307,7 +312,7 @@ only exist on the demo deployment, and the keys hold cents of test tokens.
 |---|---|---|
 | `GET /api/demo/state` | none | role addresses, balances, relayer gas, trust Alice to Bob and Alice to Mallory, recent holds, recent tx log. Cached 2 s |
 | `POST /api/demo/send` | `{receiver, amount, trustCap, timeout, codeCommit, salt}` | Alice signs the EIP-3009 authorisation on the server and the relayer deposits. Only the commitment arrives, never the code. Receiver must be Bob, Mallory's lookalike or a saved contact |
-| `POST /api/demo/accept` | `{as: "bob" \| "mallory", holdId, code?, force?}` | the role signs an Accept on the server. Without a code, a random one is used and the simulation refuses with `BadCode`. `force: true` submits anyway with a fixed gas limit so the failed transaction appears on the explorer |
+| `POST /api/demo/accept` | `{as: "bob" \| "mallory", holdId, code?, force?}` | the role signs an Accept on the server. Without a code, the zero code (`bytes32(0)`) is used and the simulation refuses with `BadCode`. `force: true` submits anyway with a fixed gas limit so the failed transaction appears on the explorer |
 | `POST /api/demo/cancel` | `{holdId}` | Alice signs a `Cancel` and the relayer sends `cancelWithSig` |
 | `POST /api/demo/return` | `{amount}` | Bob returns test tUSD8 to Alice (EIP-3009 `transferWithAuthorization`, relayed) |
 
@@ -319,10 +324,8 @@ POST /api/demo/accept
 ```
 
 ```json
-{ "txHash": "0xd1f2...88a0", "status": "failed", "as": "mallory", "signer": "<Mallory address>" }
+{ "txHash": "0xd1f2...88a0", "status": "reverted", "as": "mallory", "signer": "<Mallory address>" }
 ```
-
-<!-- FILL: confirm the `status` value returned for a forced failing transaction against a live run -->
 
 ## 3. Signed messages
 

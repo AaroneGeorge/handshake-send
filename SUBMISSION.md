@@ -62,7 +62,7 @@ stablecoin, tUSD8, Aevum, payments, security, address-poisoning, confirmation-of
 
 Deploy transaction: https://explorer-test.qday.info/tx/0x010b1f4e8afc54fea177c33a781ae8826f50c31dd0e7b95e11b0d701cdc9db00 (block 5370470). The first deployment, v1 (`0x7dDa276D9c0FC1086E99c83cfA248951FD1C3a35`), is superseded and not used.
 
-Key transactions (all on chain 44005, from the live run in docs/demo-run.md, 19 of 19 steps as expected; attack suite in docs/attacks.md, 26 PASS, 0 FAIL, 2 fork-test only):
+Key transactions (all on chain 44005, from the live run in docs/demo-run.md, 19 of 19 steps as expected; attack suite in docs/attacks.md, 26 PASS, 0 FAIL, 2 Foundry-test only (they need time travel)):
 
 - First payment held: https://explorer-test.qday.info/tx/0x2482d27c84d364d1d60bd1bfcd0010b3ee450edcf8678854cd5636b11ecbdda0
 - Accepted and released: https://explorer-test.qday.info/tx/0xf5c9ba98ee7e7c257229723478d6a72158b22c0c0536bf0489550d44847f4176

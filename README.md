@@ -140,7 +140,7 @@ flowchart LR
   A -. "direct cancel, no relayer" .-> H
   H -- "receiveWithAuthorization, transfer, transferFrom" --> T
   H -. "events" .-> X
-  X -- "getLogs, one call" --> R
+  X -- "getLogs from the deploy block" --> R
   R -- "audit feed" --> A
 ```
 
@@ -257,7 +257,7 @@ Demo roles (public testnet burners, hold cents only). Mallory's address matches 
 
 ## Core workflows
 
-Every hash below comes from a real run on chain 44005 (2026-12-11): `pnpm e2e` finished **19/19 steps as expected**, and Alice's tUSD8 was 5 before and 5 after (only gas was spent). The full table, with expected versus actual result for each step, is in [docs/demo-run.md](docs/demo-run.md). Attack results are in [docs/attacks.md](docs/attacks.md): **26 PASS, 0 FAIL, 2 covered by fork tests only**.
+Every hash below comes from a real run on chain 44005 (2026-12-11): `pnpm e2e` finished **19/19 steps as expected**, and Alice's tUSD8 was 5 before and 5 after (only gas was spent). The full table, with expected versus actual result for each step, is in [docs/demo-run.md](docs/demo-run.md). Attack results are in [docs/attacks.md](docs/attacks.md): **26 PASS, 0 FAIL, 2 covered by Foundry tests only (they need time travel)**.
 
 | # | Workflow | What happens | Transactions |
 |---|---|---|---|
@@ -305,11 +305,11 @@ Signature checks use OpenZeppelin `SignatureChecker`. A receiver that is a smart
 
 ### Blockscout logs API
 
-The audit feed does not chunk `eth_getLogs`, which fails beyond 1,000 blocks on Aevum. It reads the full event history with one Blockscout call, `api?module=logs&action=getLogs`, and decodes it with the ABI.
+The audit feed does not chunk `eth_getLogs`, which fails beyond 1,000 blocks on Aevum. It reads the event history from the Blockscout logs API (`api?module=logs&action=getLogs`) incrementally, starting at the deploy block and paging past the API's 1,000-record cap, and decodes it with the ABI.
 
 ### Starter-kit relayer rails
 
-The relayer is built on the Aevum Starter Kit: its Next.js shell, viem legacy transactions (Aevum rejects typed transactions), the `@aevum-kit/aevum` chain config and EIP-3009 helpers, and its rate-limit and daily-limit settings. The relayer builds calldata for four functions only and never forwards arbitrary calldata.
+The relayer is built on the Aevum Starter Kit's rails: its Next.js shell, viem legacy transactions (Aevum rejects typed transactions), and the `@aevum-kit/aevum` chain config and EIP-3009 helpers. The kit's own Checkout relayer and pages were removed. The Handshake relayer builds calldata for `deposit`, `accept`, `cancelWithSig`, `refund` and the demo's token transfers only, and never forwards arbitrary calldata.
 
 ### Functions, events and relayer API
 
@@ -406,7 +406,6 @@ set -a; source .env; set +a
 | `BOB_KEY` | yes (demo) | **yes** | The real receiver |
 | `MALLORY_KEY` | yes (demo) | **yes** | Owner of the lookalike address |
 | `AGENT_KEY` | yes (demo) | **yes** | The scripted agent. Needs a little tQDAY |
-| `RELAYER_DAILY_TX_LIMIT` | no | no | Max relayer transactions per day. Default 500 |
 | `TRUSTED_IP_HEADER` | no | no | Header with the real client IP for rate limits |
 | `MIN_TIMEOUT`, `MAX_TIMEOUT` | no | no | Timeout bounds for the deploy script (default 60 s and 7 days) |
 
@@ -478,7 +477,7 @@ The live demo runs as one long-lived Node process (the `Dockerfile` builds the a
 | Fork tests against the real tUSD8 | `make test-fork` | 9 tests, all passing |
 | Gas report | `make gas-report` (writes `contracts/gas-report.txt`) | see the table below |
 | End to end on chain 44005 | `pnpm e2e` | 19 of 19 steps as expected ([docs/demo-run.md](docs/demo-run.md)) |
-| Attack suite on chain 44005 | `pnpm attacks` | 26 PASS, 0 FAIL, 2 covered by fork tests only ([docs/attacks.md](docs/attacks.md)) |
+| Attack suite on chain 44005 | `pnpm attacks` | 26 PASS, 0 FAIL, 2 covered by Foundry tests only (they need time travel) ([docs/attacks.md](docs/attacks.md)) |
 
 The starter kit's own `Checkout` tests (11 unit, 3 fork) are separate and still run under `make test`.
 
@@ -516,7 +515,7 @@ Invariants the tests assert:
 | I7 | A direct payment happens only with a live L1 handshake (sender path) or L2 payee (agent path), and within the cap. |
 | I8 | `tryAgentPay` from the bound agent never reverts on a policy failure. |
 
-The invariant test (`contracts/test/invariant/HandshakeInvariant.t.sol`) drives deposit, accept, cancel, refund, agent pay, owner approve and time travel, and checks I1, I2, I3, I6 and I8. I4, I5 and I7 are covered by the unit and negative tests (wrong code, wrong signer, replay, expiry boundary, agent calls to owner-only functions, direct payment only with live trust).
+The invariant test (`contracts/test/invariant/HandshakeInvariant.t.sol`) drives deposit, accept, cancel, refund, agent pay, owner approve and time travel, and checks I1, I2, I3, I6 and I8. Its handler does not call `setMandate`, `revokeMandate` or `setPayee`; those are covered by the unit tests, including the epoch-scoped credit-back. I4, I5 and I7 are covered by the unit and negative tests (wrong code, wrong signer, replay, expiry boundary, agent calls to owner-only functions, direct payment only with live trust).
 
 ---
 
@@ -531,14 +530,15 @@ The invariant test (`contracts/test/invariant/HandshakeInvariant.t.sol`) drives 
 7. **Testnet only, unaudited.** Aevum testnet (44005). One relayer. Classical ECDSA signatures: the Aevum post-quantum precompiles are not live.
 8. **The code is public on chain after accept.** It is single-use and bound to that hold, so it gives nothing to anyone later.
 9. **USDT is not supported.** USDT has no EIP-3009, so the gasless sender path does not carry over. A USDT version needs `approve` then `deposit`, and the sender pays gas. It is on the roadmap.
-10. **Relayer gas drain and denial of service are bounded, not removed.** Rate limits (per IP) and a daily transaction budget cap the damage. The sender can always `cancel` directly, and anyone can `refund` after expiry, without the relayer. A payer who holds no tQDAY relies on the relayer for a gasless cancel. Refund at expiry is the one trustless exit.
+10. **Relayer gas drain and denial of service are bounded, not removed.** The relayer sends at most 400 transactions per UTC day and 40 per minute across all callers. Each IP gets 30 requests per minute, and the `/api/demo/*` routes only 10 per minute per IP. The demo holds a payment for at most 1 hour (default 15 minutes). The sender can always `cancel` directly, and anyone can `refund` after expiry, without the relayer. A payer who holds no tQDAY relies on the relayer for a gasless cancel. Refund at expiry is the one trustless exit.
 11. **A dust floor of 0.01 tUSD8 bounds ring-slot spam.** An injected agent can still use its eight 24 h slots on small requests until the owner cancels them.
 12. **tUSD8's admin can pause the token or blacklist an address.** If a refund transfer fails, the money goes to a pull balance the payer can withdraw later.
 13. **Everything is public on chain.** Pairs, amounts and payees are visible. Aevum is a validium with one sequencer.
 14. **The code stays in the sender's browser** so the link can be sent again. If the sender clears that storage, the hold can still be cancelled or refunded, but the link cannot be rebuilt.
 15. **A failed accept with a bad code leaves no on-chain trace** unless someone sends the reverting transaction anyway. The sender is not alerted.
-16. **A reverted accept publishes its calldata, including the code.** So the relayer and the app always simulate an accept first and never broadcast one that carries the real code when it would revert. The claim page shows no Accept button when the connected address is not the hold's receiver. Only the deliberate demo "send anyway" transaction (Mallory, with a random code) is broadcast.
-17. **The testnet RPC occasionally drops a transaction.** The relayer rebroadcasts once. A hold never strands funds in that case: the payer can `cancel` it directly, and anyone can `refund` it after expiry.
+16. **A reverted accept publishes its calldata, including the code.** So the relayer and the app always simulate an accept first and never broadcast one that carries the real code when it would revert. The claim page shows no Accept button when the connected address is not the hold's receiver. Only the deliberate demo "send anyway" transaction (Mallory, with the zero code, never the real one) is broadcast.
+17. **The testnet RPC occasionally drops a transaction.** If there is no receipt after 25 s and the node does not know the transaction, the relayer rebroadcasts the same signed transaction once. If it is still unknown 20 s later, the call returns 503 "The network dropped the transaction; please retry". A hold never strands funds in that case: the payer can `cancel` it directly, and anyone can `refund` it after expiry.
+18. **The agent's `Bind` consent has no per-agent nonce.** Until its deadline (10 minutes in the app), a previous owner could reuse an old Bind signature after the agent was freed. The impact is low: the deadline is short and the owner still has to call `setMandate`. A nonce in `Bind` is on the roadmap.
 
 ---
 
@@ -551,6 +551,7 @@ The invariant test (`contracts/test/invariant/HandshakeInvariant.t.sol`) drives 
 - A wallet snap, a Safe module and an SDK (`lib/handshake.ts` is already self-contained).
 - Trust that grows with each successful payment and shrinks on a change of address.
 - Cross-chain trust records (one contract per chain today).
+- A nonce in the agent's `Bind` consent.
 - Post-quantum signatures when Aevum ships them.
 
 ---
