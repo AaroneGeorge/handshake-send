@@ -49,7 +49,7 @@ stablecoin, tUSD8, Aevum, payments, security, address-poisoning, confirmation-of
 |---|---|
 | Repo | https://github.com/AaroneGeorge/handshake-send |
 | Live demo | https://handshake.tailcdec7a.ts.net |
-| Demo video | TBD <!-- FILL: video URL, must open without a login --> |
+| Demo video | https://handshake.tailcdec7a.ts.net/handshake-send-demo.mp4 (2:58, captions burned in; copy in the repo at https://github.com/AaroneGeorge/handshake-send/blob/main/web/public/handshake-send-demo.mp4) |
 | Docs | https://github.com/AaroneGeorge/handshake-send#readme |
 | Demo run with tx hashes | https://github.com/AaroneGeorge/handshake-send/blob/main/docs/demo-run.md |
 
