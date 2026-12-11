@@ -67,6 +67,7 @@ Key transactions (all on chain 44005, from the live run in docs/demo-run.md, 19 
 - First payment held: https://explorer-test.qday.info/tx/0x2482d27c84d364d1d60bd1bfcd0010b3ee450edcf8678854cd5636b11ecbdda0
 - Accepted and released: https://explorer-test.qday.info/tx/0xf5c9ba98ee7e7c257229723478d6a72158b22c0c0536bf0489550d44847f4176
 - Mallory's accept fails with BadCode: https://explorer-test.qday.info/tx/0x22b86409fb847b1decb38826ddb43810c747e726121af974274ae9f1dfcfec90
+- The same failure, recorded in the demo video: https://explorer-test.qday.info/tx/0xc494a84d8d1b620872c996380ab5c780d1f6694fba29ed6a40f4656c35e7bcce
 - Agent refused, over the per-payment cap: https://explorer-test.qday.info/tx/0x780fb40a4e89d5934d0c13c853fb8dbfcb4a6db0bb0c26d08fb09c3356f00175
 - Agent refused after revoke: https://explorer-test.qday.info/tx/0xe8d57fa187866e54dbe535a9f2d8cc66c324ecbba1a5bf630793ca82ab9dcbd7
 
