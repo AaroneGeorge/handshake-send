@@ -161,15 +161,26 @@ export function AgentConsole() {
                         {p.level === "L1" && p.trustCap && <div className={s.caption} style={{ marginTop: 3 }}>direct up to {fmt(p.trustCap)}</div>}
                       </td>
                       <td style={{ textAlign: "right" }}>
-                        <button
-                          type="button"
-                          className={`btn secondary ${s.btnSm}`}
-                          disabled={busy !== null || p.level !== "L1" || !live}
-                          title={p.level === "L0" ? "Do a handshake with this address first" : p.level === "L2" ? "Already an agent payee" : !live ? "Set a mandate first" : ""}
-                          onClick={() => act(`payee:${p.address}`, () => post("/api/agent/payee", { payee: p.address }))}
-                        >
-                          {busy === `payee:${p.address}` ? "Promoting…" : "Promote to agent payee"}
-                        </button>
+                        {p.level === "L2" ? (
+                          <button
+                            type="button"
+                            className={`btn ghost ${s.btnSm}`}
+                            disabled={busy !== null}
+                            onClick={() => act(`payee:${p.address}`, () => post("/api/agent/payee", { payee: p.address, remove: true }))}
+                          >
+                            {busy === `payee:${p.address}` ? "Removing…" : "Remove agent payee"}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className={`btn secondary ${s.btnSm}`}
+                            disabled={busy !== null || p.level !== "L1" || !live}
+                            title={p.level === "L0" ? "Do a handshake with this address first" : !live ? "Set a mandate first" : ""}
+                            onClick={() => act(`payee:${p.address}`, () => post("/api/agent/payee", { payee: p.address }))}
+                          >
+                            {busy === `payee:${p.address}` ? "Promoting…" : "Promote to agent payee"}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -421,7 +432,7 @@ function ApprovalCard({
   return (
     <section className={s.approval} aria-label="Agent request waiting for you">
       <div className={s.cardHead} style={{ marginBottom: 0 }}>
-        <Badge tone="warn">{p.approved ? "Approved · waiting for receiver" : "Needs your decision"}</Badge>
+        <Badge tone="warn">{p.approved ? "Approved · waiting for receiver" : "Held for you · needs your decision"}</Badge>
         <span className={s.muted} style={{ fontSize: 12.5 }}>
           {fmt(p.amount)} tUSD8 · expires in {countdown(p.expiry - now)}
         </span>

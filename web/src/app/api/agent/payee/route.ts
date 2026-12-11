@@ -11,7 +11,7 @@ const NOT_HANDSHAKEN = "Do a handshake with this address first";
 
 /**
  * POST /api/agent/payee {payee, cap?, untilDays?} : Alice promotes a handshaken (L1) payee to agent payee (L2) with
- * setPayee, her own transaction. cap defaults to the mandate's per-payment cap; until is clipped to the L1 expiry.
+ * setPayee, her own transaction ({payee, remove: true} demotes it again with removePayee). cap defaults to the mandate's per-payment cap; until is clipped to the L1 expiry.
  */
 export async function POST(req: Request) {
   try {
@@ -19,6 +19,11 @@ export async function POST(req: Request) {
     const owner = requireRole("alice");
     const payee = (typeof body.payee === "string" && body.payee ? body.payee : vendorBook()[0]?.address) as Address | undefined;
     if (!payee || !isAddress(payee)) throw new ApiError(400, "payee must be an address.", "BadParams");
+    if (body.remove === true) {
+      const { txHash, receipt } = await sendAs("alice", "removePayee", [payee]);
+      invalidateLogs();
+      return ok({ payee, txHash, pending: !receipt, plain: `${knownName(payee) ?? payee} is no longer an agent payee` });
+    }
     const hs = hsAddress();
     const now = await chainNow();
 

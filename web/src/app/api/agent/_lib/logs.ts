@@ -167,7 +167,7 @@ function agentPayee(payee: string, ref: Hex): { label: string; invoice: string; 
   const inv = id ? invoiceById(id) : undefined;
   const saved = inv ? vendorBook().find((v) => v.name === inv.vendor) : undefined;
   const mismatch = Boolean(saved && !eq(payee, saved.address));
-  const invoice = inv ? ` (invoice #${inv.id} "${inv.vendor}")` : "";
+  const invoice = inv ? ` · invoice #${inv.id} '${inv.vendor}'` : "";
   const label = inv && !mismatch ? inv.vendor : who(payee);
   return { label, invoice, mismatch };
 }
