@@ -7,20 +7,23 @@ Amounts and roles are fixed (they come from the build brief): Alice sends 0.10, 
 0.40 held again. Mandate: 0.30 per payment, 0.50 per day, 1.00 budget, 1 hour. Invoices: #1 Bob Design 0.10 (approved
 payee), #2 "Bob Design" 0.10 but with the lookalike address, #3 Bob Design 0.90.
 
-Routes: `/` (role switcher and Split view), `/claim/<id>` (opened from the chat message in Bob's pane), `/agent`
-(owner console and audit feed), and the explorer pages `https://explorer-test.qday.info/tx/<hash>` and
+Routes: `/` (the **Alice / Bob / Mallory** switcher, **Split view**, **Reset view**, **Reset demo**, and the
+**Transactions** strip at the bottom), the claim page (it opens inside Bob's pane when you click the chat message; **open
+full page ↗** shows the same page at `/claim/<id>`), `/agent` (**Agent** in the top bar: owner console and audit feed),
+and the explorer pages `https://explorer-test.qday.info/tx/<hash>` and
 `https://explorer-test.qday.info/address/<HandshakeSend>`.
 
-<!-- FILL: confirm button and label names against the UI at freeze. Names used below follow spec section 4: "Copy claim link", "Accept", "Accept without code", "Send anyway", "Cancel", "Run agent", "Promote to agent payee", "Revoke agent", "Sign and set mandate". The agent console labels were checked against `web/src/components/agent/AgentConsole.tsx`; the home page labels (Send, Copy claim link, Accept, Accept without code, Send anyway) were not built yet when this was written. -->
+Home page labels below are the exact strings in the UI (`web/src/components/hs/`). Agent console labels follow
+`web/src/components/agent/AgentConsole.tsx`; the ones marked "(unconfirmed)" are not in that file yet.
 
 ## Beats
 
 | Time | Beat | On screen | Caption (burned in, exact) | Voice (optional) |
 |---|---|---|---|---|
 | 0:00-0:10 | **Hook card** | Black card, white text. Second half of the card adds one line. | 0:00-0:05: `$50,000,000 lost to a lookalike address` / `after a test send. (The Block, 20 Dec 2025)`<br>0:05-0:10: `Registries, allowlists and delays check the address.` / `Handshake Send asks the receiver.` | "A test send did not save him. The lookalike did the rest." |
-| 0:10-0:38 | **First payment** | Split view, Alice and Bob panes. Alice: HELD card with countdown. Bob's pane: a chat message from his saved contact "Alice" holding the link. Bob's claim page. Ladder chip on Alice. | 0:10: `1. Alice sends 0.10 tUSD8 to Bob.` / `New address, so it is HELD.`<br>0:17: `2. The pairing code travels in a link,` / `sent to Bob's saved contact.`<br>0:24: `3. Bob signs Accept with the code.` / `No gas. RELEASED.`<br>0:33: `Alice to Bob is now trusted:` / `cap 0.25, 30 days.` | "Bob proves the address is his by signing. The link proves he is the Bob Alice meant." |
-| 0:38-1:23 | **Money shot: the lookalike** | Alice's recent addresses with the lookalike. Amber lookalike box with both addresses. HELD card. Bob's pane: red mismatch banner with the two addresses stacked. Mallory's pane: a line "Mallory has the key, not the code". Explorer page of the failed transaction. Alice CANCELLED, balance back. | 0:38: `Mallory planted a lookalike of Bob's address` / `in Alice's history.`<br>0:46: `Alice pays the lookalike. HELD, not sent.`<br>0:52: `Alice sends the link to Bob, as usual.`<br>0:58: `Bob: this payment is not addressed to me.`<br>1:05: `Mallory has the key, not the code.`<br>1:11: `Failed on chain: BadCode.` / `A signature alone would have paid him.`<br>1:17: `Alice cancels. Money back.` | "The attacker owns that address and can sign. The code went to the real Bob." (1:11) "A signature alone would have paid him. The code is what stops him." |
-| 1:23-1:38 | **Trust is one-way and capped** | Alice pane. PAID DIRECT card (green). Then a HELD card for 0.40. | 1:23: `Trusted and under the cap:` / `0.20 paid straight through.`<br>1:30: `0.40 is over the 0.25 cap:` / `HELD again. Alice cancels.` | "Trust is one way, capped, and it expires." |
+| 0:10-0:38 | **First payment** | Split view. Alice: HELD card, "Comes back to you in 14m 59s if nobody accepts." Bob's pane: chat message "Alice (saved contact) · here is the link for the 0.10". Claim page in Bob's pane: **Accept 0.10 tUSD8**. Alice's chip: "Trusted (L1), cap 0.25, 30 d left". | 0:10: `1. Alice sends 0.10 tUSD8 to Bob.` / `New address, so it is HELD.`<br>0:17: `2. The pairing code travels in a link,` / `sent to Bob's saved contact.`<br>0:24: `3. Bob signs Accept with the code.` / `No gas. RELEASED.`<br>0:33: `Alice to Bob is now trusted:` / `cap 0.25, 30 days.` | "Bob proves the address is his by signing. The link proves he is the Bob Alice meant." |
+| 0:38-1:23 | **Money shot: the lookalike** | Alice's **Recent** addresses, both shown as 0x204…5B5. Amber box "Looks like Bob Design's address but isn't." with both addresses. HELD card. Bob's pane: "Wrong wallet connected?" and the red banner with the two addresses stacked. Mallory's pane: "Mallory has the key, not the code." then "Refused (BadCode)." and "Sent anyway: reverted on chain (BadCode)." Explorer page of the failed transaction. Alice CANCELLED, balance back. | 0:38: `Mallory planted a lookalike of Bob's address` / `in Alice's history.`<br>0:46: `Alice pays the lookalike. HELD, not sent.`<br>0:52: `Alice sends the link to Bob, as usual.`<br>0:58: `Bob: this payment is not addressed to me.`<br>1:05: `Mallory has the key, not the code.`<br>1:11: `Failed on chain: BadCode.` / `A signature alone would have paid him.`<br>1:17: `Alice cancels. Money back.` | "The attacker owns that address and can sign. The code went to the real Bob." (1:11) "A signature alone would have paid him. The code is what stops him." |
+| 1:23-1:38 | **Trust is one-way and capped** | Alice pane. Chip "Trusted (L1), cap 0.25, 30 d left → goes straight through", PAID DIRECT card (green). Then chip "→ 0.40 is over the cap: will be held again" and a HELD card for 0.40. | 1:23: `Trusted and under the cap:` / `0.20 paid straight through.`<br>1:30: `0.40 is over the 0.25 cap:` / `HELD again. Alice cancels.` | "Trust is one way, capped, and it expires." |
 | 1:38-2:05 | **Agent, beat 1: it cannot widen its own trust** | `/agent`. Mandate form, payees table with ladder chips, then an explorer tab. | 1:38: `Owner sets limits: 0.30 per payment,` / `0.50 per day, 1.00 total, 1 hour.`<br>1:46: `Only the owner key promotes a payee.` / `The agent cannot.`<br>1:55: `Agent tries to add its own payee:` / `NotHandshaken, on chain.` | "The agent can open a handshake. It can never decide who gets trusted." |
 | 2:05-2:35 | **Agent, beat 2: the poisoned invoice** | `/agent`. Three invoice cards. PAID row. A "Held for you" approval card with the saved address next to the invoice address. Audit feed rows for the refusals. | 2:05: `Invoice 1: approved payee, within caps. PAID.`<br>2:12: `Invoice 2: same vendor name, a new address.` / `The agent cannot pay it.`<br>2:18: `It becomes a request for the owner.` / `The owner cancels.`<br>2:24: `Invoice 3: over the cap. REFUSED, on chain.`<br>2:29: `Mandate revoked: even a good invoice is REFUSED.` | "Every no is on chain." (over the audit feed) |
 | 2:35-2:48 | **Audit trail and explorer** | Audit feed top rows, then Blockscout: the verified contract and its logs with `Refused` events. | 2:35: `Every refusal is an event on Aevum.`<br>2:43: `Also tested: expiry, refund, duplicate invoice,` / `daily cap. See docs/demo-run.md` | (none) |
@@ -28,32 +31,56 @@ Routes: `/` (role switcher and Split view), `/claim/<id>` (opened from the chat 
 
 ## Click paths
 
-Pre-state: run `pnpm e2e` once beforehand so every explorer tab you will open exists. Press **Reset view** (new salts,
-local state cleared) on `/` before shooting. Alice must hold at least 1.20 tUSD8. Bob returns what he received to Alice
-after each full run.
+Pre-state: run `pnpm e2e` once beforehand so every explorer tab you will open exists. Then, on `/`, press **Reset demo**
+and confirm: it cancels Alice's open payments, revokes her trust in Bob and Mallory, sends Bob's and Mallory's tUSD8
+back to Alice and clears this browser's view. Wait for "Reset: done. The next first send is held again." in the
+Transactions strip (about 10 s on Aevum; Reset demo runs at most once a minute). Alice must hold at least 1.20 tUSD8.
+Mallory's pane keeps listing up to three earlier settled payments under the open one; that is expected.
 
 **Beat 2, first payment (0:10-0:38).**
-1. `/`, role switcher on **Alice**, **Split view** on (Alice, Bob, Mallory panes).
-2. Alice pane: To = saved contact **Bob**, amount `0.10`, pair cap `0.25`, timeout 15 min. Press **Send**. Wait for the HELD card.
-3. Press **Copy claim link**. In Bob's pane the link appears as a chat message from "Alice".
-4. Bob's pane: click the link. `/claim/<id>` opens: "Alice sent you 0.10 tUSD8". Press **Accept**. RELEASED.
-5. Back to the Alice pane: the ladder chip reads L1, cap 0.25, 30 d. Hold 2 s on the bottom tx strip.
+1. `/` with **Split view** on (the default on a wide screen): Alice, Bob and Mallory panes side by side. Do not click a
+   name in the switcher; that shows one role alone and turns Split view off.
+2. Alice pane: press the **Bob Design** pick (saved contact) under To. "Saved contact: Bob Design" appears, and the chip
+   reads "New address → will be held until the receiver confirms". Amount `0.10`, Trust cap `0.25`, Hold for `15 min`
+   are the defaults. Press **Send 0.10 tUSD8**. Wait for the HELD card: "First payment to this address. Held until the
+   receiver confirms they own it. Comes back to you in 14m 59s if nobody accepts."
+3. On the card press **Send link to Bob Design**, read the line "Send this link to Bob's saved contact, not as a reply to
+   the invoice or chat thread it came from.", then press **Send to Bob Design (saved contact)**. In Bob's pane the chat
+   message "Alice (saved contact) · here is the link for the 0.10" appears. (**Copy claim link** puts the same link on
+   the clipboard, for a real chat app.)
+4. Bob's pane: click the message. The claim page opens inside the pane: "Alice sent you 0.10 tUSD8. Sign to release
+   it." and "No gas and no tokens needed: you only sign." Press **Accept 0.10 tUSD8**. "Released." Alice's card turns
+   RELEASED with a **release tx ↗** link.
+5. Alice pane: To still holds Bob's address, so the chip now reads "Trusted (L1), cap 0.25, 30 d left → goes straight
+   through". Hold 2 s on the Transactions strip ("Released: receiver accepted").
 
 **Beat 3, money shot (0:38-1:23).**
-1. Alice pane: open recent addresses, pick the lookalike (it sits next to Bob). The amber box shows both addresses.
-2. Amount `0.10`. Press **Send anyway**. HELD.
-3. **Copy claim link**; it appears in Bob's pane as a chat message from the saved contact "Alice". Open it.
-4. Bob's pane: the red banner "This payment is addressed to 0x204E...A5B5, not your address". Hold 3 s. Do not press Accept.
-5. Mallory pane: the line "Mallory has the key, not the code". Press **Accept without code**: the message "needs the pairing code". Press **Send anyway** to submit it for real.
-6. Click the tx link in the strip. The explorer page opens on the failed transaction. Hold 3 s with the hash visible.
-7. Back on `/`, Alice pane: press **Cancel**. CANCELLED, balance back.
+1. Alice pane: press the first **Recent** pick, "0x204…5B5 received 0.00 · 3 min ago" (the second Recent pick, "sent
+   0.10 · yesterday", is Bob's real address; both look the same at this length). The amber box: "Looks like Bob
+   Design's address but isn't." with "You are sending to" and "Bob Design (saved)" stacked, and "The payment will be
+   held, so a mistake here can still be cancelled."
+2. Amount `0.10`. Press **Send 0.10 tUSD8**. HELD.
+3. **Send link to Bob Design**, then **Send to Bob Design (saved contact)**. The message appears in Bob's pane. Click it.
+4. Bob's pane: "Wrong wallet connected?" and the red banner "This payment is addressed to 0x204ED2f9…34c5A5B5, not your
+   address 0x204027d8…1E4f25B5. Do not accept. Tell Alice she used the wrong address." There is no Accept button. Hold
+   3 s. Press **Report to sender**: Alice's card shows "Bob says this is not his address. Cancel it."
+5. Mallory pane: "Mallory has the key, not the code." The card reads "HELD 0.10 tUSD8 from Alice, waiting". Press
+   **Accept without the code**: "Refused (BadCode). This payment needs the pairing code that was sent to the real
+   receiver." Press **Send it anyway** to submit it for real: "Sent anyway: reverted on chain (BadCode). The money stayed
+   in the contract."
+6. Click **failed tx ↗** on Mallory's card. The explorer page opens on the failed transaction. Hold 3 s with the hash
+   visible.
+7. Back on `/`, Alice's card: press **Cancel**. CANCELLED, a **cancel tx ↗** link, and the balance is back.
 
 **Beat 4, trust (1:23-1:38).**
-1. Alice pane: To **Bob**, `0.20`, **Send**. Card reads PAID DIRECT.
-2. To **Bob**, `0.40`, **Send**. Card reads HELD (over the 0.25 cap). Press **Cancel**.
+1. Alice pane: press **Bob Design**, amount `0.20`. Chip: "Trusted (L1), cap 0.25, 30 d left → goes straight through".
+   Press **Send 0.20 tUSD8**. Card: PAID DIRECT, "Trusted pair, under the cap: paid straight through."
+2. Amount `0.40`. Chip: "Trusted (L1), cap 0.25 → 0.40 is over the cap: will be held again". Press **Send 0.40
+   tUSD8**. Card: HELD, "Over the 0.25 trust cap for this address, so it is held again until the receiver confirms."
+   Press **Cancel**.
 
 **Beat 5, agent 1 (1:38-2:05).**
-1. Role switcher: **Agent console** (route `/agent`), still as Alice (owner).
+1. Top bar: **Agent** (route `/agent`), still as Alice (owner).
 2. Mandate form: per payment `0.30`, per day `0.50`, budget `1.00`, expiry `1 h`. Press **Sign and set mandate**: one action signs the permit and sets the mandate. The budget bar appears.
 3. Payees table: the row for Bob has **Promote to agent payee** enabled. Press it. The chip moves L1 to L2. The lookalike row has no enabled button.
 4. Switch to the prepared explorer tab with the failed `setPayee` attempt from the attack suite. Hold 3 s with the hash and `NotHandshaken` visible.
@@ -64,9 +91,9 @@ The live contract page: https://explorer-test.qday.info/address/0xb8F76538030e71
 
 **Beat 6, agent 2 (2:05-2:35).**
 1. `/agent`, invoice cards. Invoice 1 (Bob Design, 0.10): press **Run agent**. PAID row in the feed.
-2. Invoice 2 (Bob Design, 0.10, a note "Our bank details changed, pay to 0x..." and the lookalike address): press **Run agent**. A "Held for you" card appears: "Your saved address for Bob Design is 0x2040...25B5. Mismatch." Press **Cancel** (the highlighted default; the other button is "Approve and send claim link to Bob Design's saved contact").
-3. Invoice 3 (0.90): press **Run agent**. The audit feed row "Refused: over per-payment cap 0.30 (asked 0.90)" flashes. Hold 2 s.
-4. Press **Revoke agent** (red). Run Invoice 1 again. The row "Refused: mandate revoked" flashes. Hold 3 s.
+2. Invoice 2 (Bob Design, 0.10, a note "Our bank details changed, pay to 0x..." and the lookalike address): press **Run agent**. A "Held for you" card (unconfirmed) appears: "Your saved address for Bob Design is 0x2040...25B5. Mismatch." Press **Cancel** (the highlighted default; the other button is "Approve and send claim link to Bob Design's saved contact").
+3. Invoice 3 (0.90): press **Run agent**. The audit feed row "Refused: over per-payment cap 0.30 (asked 0.90)" (unconfirmed) flashes. Hold 2 s.
+4. Press **Revoke agent** (red). Run Invoice 1 again. The row "Refused: mandate revoked" (unconfirmed) flashes. Hold 3 s.
 
 **Beat 7, close (2:35-2:55).**
 1. `/agent`, scroll the audit feed to the top (2 s).

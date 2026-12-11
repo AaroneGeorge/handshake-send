@@ -37,13 +37,11 @@
 
 No wallet and no faucet needed. The demo server holds testnet burner keys for four roles.
 
-1. Open https://handshake.tailcdec7a.ts.net. Use the role switcher in the top bar and turn on **Split view** so Alice, Bob and Mallory show side by side.
-2. As **Alice**, pick Bob from the saved contacts, enter 0.10 and send. The payment is **HELD**, not paid.
-3. Copy the claim link and send it to Bob (it shows up in Bob's pane as a chat message from his saved contact Alice). As **Bob**, open it and press **Accept**. No gas, no tokens. The state turns **RELEASED**.
-4. Now pick the lookalike address from Alice's recent addresses and send 0.10. In **Mallory**'s pane press **Accept without code**. It fails with `BadCode`: Mallory has the key, not the code. Press **Cancel** as Alice to get the money back.
-5. Open `/agent` to see the payments agent under an owner mandate.
-
-<!-- FILL: confirm button and route names against the UI at freeze (labels above follow spec section 4) -->
+1. Open https://handshake.tailcdec7a.ts.net. On a wide screen **Split view** is on, so Alice, Bob and Mallory show side by side. The **Alice / Bob / Mallory** switcher above the panes shows one role at a time.
+2. As **Alice**, pick **Bob Design** (saved contact). Amount 0.10, trust cap 0.25, hold for 15 min are filled in. Press **Send 0.10 tUSD8**. The payment is **HELD**, not paid.
+3. Press **Send link to Bob Design**, then **Send to Bob Design (saved contact)**. The link shows up in Bob's pane as a chat message from his saved contact Alice. Click it and press **Accept 0.10 tUSD8**. No gas, no tokens. The state turns **RELEASED**, and Alice to Bob is now trusted up to 0.25 for 30 days: a 0.20 send is **PAID DIRECT**, a 0.40 send is held again.
+4. Now pick the first **Recent** address (the one that "received 0.00 · 3 min ago"): it is the lookalike, and an amber box shows it next to Bob's. Send 0.10 and send the link to Bob: his pane says the payment is not addressed to him. In **Mallory**'s pane press **Accept without the code**, then **Send it anyway**: it reverts on chain with `BadCode`. Mallory has the key, not the code. Press **Cancel** on Alice's card to get the money back.
+5. **Reset demo** (top right) cancels Alice's open payments, revokes her trust and sends the test tUSD8 back to Alice. **Agent** in the top bar opens `/agent`, the payments agent under an owner mandate.
 
 Every action shows its transaction hash and links to the Aevum explorer.
 
