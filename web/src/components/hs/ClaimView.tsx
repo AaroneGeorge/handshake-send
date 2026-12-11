@@ -13,7 +13,7 @@ export type Identity =
 
 /** The receiver's one-screen accept view, used by /claim/[holdId] and inside Bob's pane. */
 export function ClaimView({ holdId, code, identity }: { holdId: Hex; code: Hex | null; identity: Identity | null }) {
-  const { state, update } = useDemo();
+  const { state, update, stalled } = useDemo();
   const now = useNow();
   const [hold, setHold] = useState<HoldView | null>(null);
   const [loadError, setLoadError] = useState<{ plain: string; status: number } | null>(null);
@@ -152,7 +152,7 @@ export function ClaimView({ holdId, code, identity }: { holdId: Hex; code: Hex |
         <div className="notice hs-grey">
           <strong>This payment expired.</strong>
           <span>It can only go back to {payerName} now. Anyone can send it back.</span>
-          <button type="button" className="btn small secondary" disabled={busy} onClick={refund}>
+          <button type="button" className="btn small secondary" disabled={busy || stalled} onClick={refund}>
             Send it back to {payerName}
           </button>
         </div>
@@ -199,7 +199,7 @@ export function ClaimView({ holdId, code, identity }: { holdId: Hex; code: Hex |
                 {payerName} sent you {fmtAmount(hold.amount)} tUSD8. Sign to release it.
               </p>
               <p className="hs-muted">No gas and no tokens needed: you only sign.</p>
-              <button type="button" className="btn big block" disabled={busy} onClick={accept}>
+              <button type="button" className="btn big block" disabled={busy || stalled} onClick={accept}>
                 {busy ? "Releasing…" : `Accept ${fmtAmount(hold.amount)} tUSD8`}
               </button>
             </div>

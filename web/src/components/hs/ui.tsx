@@ -211,3 +211,15 @@ export function BalanceLine({ label, now, before }: { label: string; now: string
     </div>
   );
 }
+
+/** Thin amber banner while Aevum is not producing blocks (latest block over 120 s old). */
+export function StallBanner() {
+  const { state, stalled } = useDemo();
+  if (!stalled || !state?.lastBlock) return null;
+  const at = new Date(state.lastBlock.timestamp * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return (
+    <div className="notice warn hs-wide hs-stall" role="status">
+      <span>Aevum testnet is not producing blocks right now (last block {at}). Payments will go through when it resumes.</span>
+    </div>
+  );
+}

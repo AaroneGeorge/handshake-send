@@ -7,7 +7,7 @@ import { useDemo } from "@/lib/client/store";
 import { AlicePane } from "./AlicePane";
 import { BobPane } from "./BobPane";
 import { MalloryPane } from "./MalloryPane";
-import { TxLink } from "./ui";
+import { StallBanner, TxLink } from "./ui";
 
 type Role = "alice" | "bob" | "mallory";
 const ROLES: { key: Role; label: string }[] = [
@@ -17,7 +17,7 @@ const ROLES: { key: Role; label: string }[] = [
 ];
 
 export function DemoShell() {
-  const { state, stateError, reset, refresh } = useDemo();
+  const { state, stateError, reset, refresh, stalled } = useDemo();
   const [role, setRole] = useState<Role>("alice");
   const [split, setSplit] = useState(true);
   const [resetMsg, setResetMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -85,7 +85,7 @@ export function DemoShell() {
           >
             Reset view
           </button>
-          <button type="button" className="btn small secondary" disabled={resetting} onClick={resetDemo}>
+          <button type="button" className="btn small secondary" disabled={resetting || stalled} onClick={resetDemo}>
             {resetting ? "Resetting…" : "Reset demo"}
           </button>
         </div>
@@ -96,6 +96,7 @@ export function DemoShell() {
         </div>
       )}
 
+      <StallBanner />
       {stateError && (
         <div className="notice warn hs-wide">
           <strong>The relayer is not answering.</strong>

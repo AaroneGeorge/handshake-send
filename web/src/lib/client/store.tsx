@@ -60,6 +60,8 @@ interface Ctx {
   update: (fn: (l: Local) => Local) => void;
   reset: () => void;
   holdOf: (id: Hex | null | undefined) => HoldView | undefined;
+  /** Aevum's latest block is over 120 s old: the chain is not producing blocks, so sends are disabled. */
+  stalled: boolean;
 }
 
 const DemoCtx = createContext<Ctx | null>(null);
@@ -106,7 +108,12 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [state],
   );
 
-  const value = useMemo(() => ({ state, stateError, refresh, local, update, reset, holdOf }), [state, stateError, refresh, local, update, reset, holdOf]);
+  // An idle local fork only mines on demand, so its latest block is often old: only Aevum can stall.
+  const stalled = Boolean(state?.network === "aevum" && state.lastBlock && state.now - state.lastBlock.timestamp > 120);
+  const value = useMemo(
+    () => ({ state, stateError, refresh, local, update, reset, holdOf, stalled }),
+    [state, stateError, refresh, local, update, reset, holdOf, stalled],
+  );
   return <DemoCtx.Provider value={value}>{children}</DemoCtx.Provider>;
 }
 

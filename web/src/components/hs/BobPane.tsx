@@ -77,7 +77,7 @@ export function BobPane() {
 
 /** Demo housekeeping: Bob gives the test tUSD8 he received back to Alice (gasless, relayed). */
 function ReturnFunds() {
-  const { refresh } = useDemo();
+  const { refresh, stalled } = useDemo();
   const [amt, setAmt] = useState("0.30");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; hash?: string } | null>(null);
@@ -90,7 +90,7 @@ function ReturnFunds() {
         <button
           type="button"
           className="btn small secondary"
-          disabled={busy || !value}
+          disabled={busy || stalled || !value}
           onClick={async () => {
             setBusy(true);
             setMsg(null);

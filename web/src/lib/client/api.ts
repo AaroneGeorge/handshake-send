@@ -51,6 +51,7 @@ export interface DemoState {
   holds: HoldView[];
   txs: TxEntry[];
   reset?: { running: boolean; lastAt: number | null };
+  lastBlock?: { number: string; timestamp: number };
 }
 
 export class ApiError extends Error {

@@ -42,7 +42,7 @@ export function MalloryPane() {
 }
 
 function MalloryHold({ h }: { h: HoldView }) {
-  const { local, update, refresh } = useDemo();
+  const { local, update, refresh, stalled } = useDemo();
   const a = local.attempts[h.holdId] ?? {};
   const set = (patch: Partial<typeof a>) => update((l) => ({ ...l, attempts: { ...l.attempts, [h.holdId]: { ...(l.attempts[h.holdId] ?? {}), ...patch } } }));
   const held = h.stateName === "Held";
@@ -67,7 +67,7 @@ function MalloryHold({ h }: { h: HoldView }) {
       </div>
       {held && !a.plain && (
         <div className="hs-actions">
-          <button type="button" className="btn small" disabled={a.busy} onClick={() => tryAccept(false)}>
+          <button type="button" className="btn small" disabled={a.busy || stalled} onClick={() => tryAccept(false)}>
             {a.busy ? "Signing…" : "Accept without the code"}
           </button>
         </div>
@@ -77,7 +77,7 @@ function MalloryHold({ h }: { h: HoldView }) {
           <strong>Refused{a.code && a.code !== "Refused" ? ` (${a.code})` : ""}.</strong>
           <span>{a.plain}</span>
           {held && !a.txHash && (
-            <button type="button" className="btn small ghost" disabled={a.busy} onClick={() => tryAccept(true)}>
+            <button type="button" className="btn small ghost" disabled={a.busy || stalled} onClick={() => tryAccept(true)}>
               {a.busy ? "Sending…" : "Send it anyway"}
             </button>
           )}

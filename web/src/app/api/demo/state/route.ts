@@ -34,7 +34,7 @@ async function build() {
   const bob = roleAccount("bob")?.address;
   const mallory = roleAccount("mallory")?.address;
   const relayer = relayerAccount()?.address;
-  const [ba, bb, bm, rb, tb, tm, holds] = await Promise.all([
+  const [ba, bb, bm, rb, tb, tm, holds, block] = await Promise.all([
     balances(alice),
     balances(bob),
     balances(mallory),
@@ -42,6 +42,7 @@ async function build() {
     trustOf(alice, bob),
     trustOf(alice, mallory),
     handshakeAddress ? recentHolds(30) : Promise.resolve([]),
+    publicClient.getBlock({ blockTag: "latest" }),
   ]);
   return {
     network: isFork ? "fork" : "aevum",
@@ -58,6 +59,7 @@ async function build() {
     holds,
     txs: recentTxs(),
     reset: resetStatus(),
+    lastBlock: { number: block.number, timestamp: Number(block.timestamp) },
   };
 }
 

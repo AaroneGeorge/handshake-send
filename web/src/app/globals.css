@@ -426,3 +426,4 @@ mark.hs-diff.warn { background: #5c3a14; color: #ffd9b8; }
 }
 .hs-strip-item.dropped { border-color: var(--bad-line); }
 .hs-strip-item.info { border-style: dashed; color: var(--accent-text); }
+.hs-stall { padding: 8px 14px; }

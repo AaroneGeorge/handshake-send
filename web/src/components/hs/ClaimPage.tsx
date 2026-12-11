@@ -6,6 +6,7 @@ import { useAccount, useSignTypedData } from "wagmi";
 import { codeFromHash, isBytes32 } from "@/lib/handshake";
 import { useDemo } from "@/lib/client/store";
 import { ClaimView, type Identity } from "./ClaimView";
+import { StallBanner } from "./ui";
 
 type Who = "bob" | "mallory" | "wallet";
 
@@ -48,6 +49,7 @@ export function ClaimPage({ holdId }: { holdId: string }) {
 
   return (
     <div className="hs-claim-page">
+      <StallBanner />
       <div className="hs-claim-as">
         <span className="hs-small hs-muted">Open as</span>
         <div className="hs-seg" role="radiogroup" aria-label="Open as">

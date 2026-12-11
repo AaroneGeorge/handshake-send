@@ -25,7 +25,7 @@ const TIMEOUTS = [
 ];
 
 export function AlicePane() {
-  const { state, local, update, refresh } = useDemo();
+  const { state, local, update, refresh, stalled } = useDemo();
   const now = useNow();
   const [to, setTo] = useState("");
   const [amountText, setAmountText] = useState("0.10");
@@ -177,7 +177,7 @@ export function AlicePane() {
 
         {validTo && <LadderChip trust={trust} amount={amount} now={now} />}
 
-        <button type="button" className="btn block" disabled={busy || !validTo || !amountOk || !capOk || !state?.contract} onClick={send}>
+        <button type="button" className="btn block" disabled={busy || stalled || !validTo || !amountOk || !capOk || !state?.contract} onClick={send}>
           {busy ? "Sending…" : `Send ${amountOk ? fmtAmount(amount!) : ""} tUSD8`}
         </button>
         <p className="fine">Alice signs once (gasless); the relayer pays the gas. The pairing code is made in this browser.</p>
@@ -199,7 +199,7 @@ export function AlicePane() {
 }
 
 function SentCard({ s }: { s: SentHold; index: number }) {
-  const { state, holdOf, update, refresh } = useDemo();
+  const { state, holdOf, update, refresh, stalled } = useDemo();
   const now = useNow();
   const h = holdOf(s.holdId);
   const [busy, setBusy] = useState(false);
@@ -299,7 +299,7 @@ function SentCard({ s }: { s: SentHold; index: number }) {
                   {s.shared ? "Resend link" : `Send link to ${contact?.name ?? "Bob"}`}
                 </button>
               )}
-              <button type="button" className={`btn small ${s.reported ? "warn" : "ghost"}`} disabled={busy} onClick={cancel}>
+              <button type="button" className={`btn small ${s.reported ? "warn" : "ghost"}`} disabled={busy || stalled} onClick={cancel}>
                 {busy ? "Cancelling…" : "Cancel"}
               </button>
             </div>
