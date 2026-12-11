@@ -138,8 +138,10 @@ contract HandshakeForkTest is HandshakeBase {
 
     function test_fork_agentNewPayeeHeldWithReason() public {
         _demoMandate();
-        vm.expectEmit(true, true, true, false, address(hs));
-        emit HandshakeSend.AgentHeld(alice, agent, vendor, C10, "inv-v", bytes32(0), hs.NEW_PAYEE());
+        bytes32 expectedId =
+            keccak256(abi.encode(address(hs), block.chainid, "AGENT", alice, vendor, uint96(C10), bytes32("inv-v")));
+        vm.expectEmit(true, true, true, true, address(hs));
+        emit HandshakeSend.AgentHeld(alice, agent, vendor, C10, "inv-v", expectedId, hs.NEW_PAYEE());
         (HandshakeSend.Outcome o, bytes32 hid) = _agentPay(vendor, C10, "inv-v");
         assertEq(uint8(o), uint8(HandshakeSend.Outcome.Held));
         // owner approves, vendor accepts with the code: paid from Alice's wallet via transferFrom
