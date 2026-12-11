@@ -25,16 +25,25 @@ async function getJson<T>(url: string): Promise<T> {
   return body as T;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** POST with a short backoff when the per-minute limiter says "wait" (not on the daily or relayer limits). */
 async function post(url: string, body?: unknown): Promise<ApiReply> {
-  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
-  let data: ApiReply;
-  try {
-    data = (await res.json()) as ApiReply;
-  } catch {
-    data = { plain: `HTTP ${res.status}` };
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
+    let data: ApiReply;
+    try {
+      data = (await res.json()) as ApiReply;
+    } catch {
+      data = { plain: `HTTP ${res.status}` };
+    }
+    if (res.status === 429 && data.error === "RateLimited" && attempt < 3) {
+      await sleep([2_000, 5_000, 10_000][attempt]);
+      continue;
+    }
+    if (!res.ok) throw new Error(data.plain ?? `HTTP ${res.status}`);
+    return data;
   }
-  if (!res.ok) throw new Error(data.plain ?? `HTTP ${res.status}`);
-  return data;
 }
 
 const num = (v: string | null | undefined) => (v ? Number(v) / 1e6 : 0);
@@ -55,18 +64,27 @@ export function AgentConsole() {
   // While Aevum is stalled every send button is disabled (busy is non-null), like the rest of the app.
   const busy = busyKey ?? (stalled ? "stalled" : null);
   const [status, setStatus] = useState<{ tone: "good" | "bad" | "info"; text: string } | null>(null);
+  // The last failure per action, shown next to the button that was pressed (the status line may be off screen).
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [runs, setRuns] = useState<Record<number, ApiReply>>({});
   const [claims, setClaims] = useState<Record<string, string>>({});
 
   async function act(key: string, fn: () => Promise<ApiReply>, after?: (r: ApiReply) => void) {
     setBusy(key);
     setStatus({ tone: "info", text: "Sending…" });
+    setErrors((x) => {
+      const next = { ...x };
+      delete next[key];
+      return next;
+    });
     try {
       const r = await fn();
       after?.(r);
       setStatus({ tone: "good", text: r.plain ?? "Done." });
     } catch (e) {
-      setStatus({ tone: "bad", text: e instanceof Error ? e.message : String(e) });
+      const text = e instanceof Error ? e.message : String(e);
+      setStatus({ tone: "bad", text });
+      setErrors((x) => ({ ...x, [key]: text }));
     } finally {
       setBusy(null);
       await qc.invalidateQueries({ queryKey: ["agent-state"] });
@@ -223,6 +241,7 @@ export function AgentConsole() {
               busy={busy}
               explorer={explorer}
               claim={claims[p.holdId] ?? p.claimLink}
+              error={errors[`cancel:${p.holdId}`] ?? errors[`approve:${p.holdId}`] ?? null}
               onCancel={() => act(`cancel:${p.holdId}`, () => post("/api/agent/cancel", { holdId: p.holdId }))}
               onApprove={() =>
                 act(
@@ -415,6 +434,7 @@ function ApprovalCard({
   busy,
   explorer,
   claim,
+  error,
   onCancel,
   onApprove,
 }: {
@@ -423,6 +443,7 @@ function ApprovalCard({
   busy: string | null;
   explorer: boolean;
   claim: string | null;
+  error: string | null;
   onCancel: () => void;
   onApprove: () => void;
 }) {
@@ -473,6 +494,11 @@ function ApprovalCard({
         )}
         <TxLink hash={p.txHash} explorer={explorer} />
       </div>
+      {error && (
+        <div className={`${s.status} ${s.statusBad}`} role="alert">
+          {error}
+        </div>
+      )}
     </section>
   );
 }
