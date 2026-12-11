@@ -141,7 +141,7 @@ no entry.
 | Struct | Fields |
 |---|---|
 | `Auth` | uint256 validAfter, uint256 validBefore, uint8 v, bytes32 r, bytes32 s |
-| `Hold` | address payer, uint96 amount, address receiver, uint40 expiry, uint40 createdAt, State (uint8) state, Kind (uint8) kind, uint8 ringSlot, uint96 trustCap, bytes32 codeCommit |
+| `Hold` | address payer, uint96 amount, address receiver, uint40 expiry, uint40 createdAt, State (uint8) state, Kind (uint8) kind, uint8 ringSlot, uint32 epoch, uint96 trustCap, bytes32 codeCommit |
 | `HoldParams` | address sender, address receiver, uint96 amount, uint40 timeout, uint96 trustCap, bytes32 salt |
 | `Mandate` | address agent, uint96 perPayCap, uint96 dailyCap, uint96 budgetLeft, uint40 expiry, uint32 epoch, bool revoked, uint8 ringHead |
 | `Permit` | uint256 deadline, uint8 v, bytes32 r, bytes32 s |
@@ -287,7 +287,7 @@ POST /api/agent/run
 {
   "outcome": "Held",
   "reason": "NEW_PAYEE",
-  "plain": "Not an approved payee: 0xAB12...9F3C is not the saved address for Bob Design",
+  "plain": "Not an approved payee: 0x204E...A5B5 is not the saved address for Bob Design",
   "holdId": "0x5e02...a8b1",
   "txHash": "0x07d4...6f13"
 }

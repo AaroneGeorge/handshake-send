@@ -53,7 +53,7 @@ Every action shows its transaction hash and links to the Aevum explorer.
 
 Stablecoin payments are final. Sending a small test payment first does not fix that. On 2025-12-20 a trader sent a 50 USDT test to an address he had copied from his history. An attacker had planted a lookalike address in that history within minutes of the test, and about 49,999,950 USDT then went to the lookalike ([The Block](https://www.theblock.co/news/ecosystems/2025-12-20-crypto-trader-loses-50-million-in-address-poisoning-attack-offers-1-million-bounty-for-return-383423), [Cointelegraph](https://cointelegraph.com/news/address-poisoning-copy-paste-mistake-50m-usdt-loss)).
 
-This is not a single story. A Carnegie Mellon study of two years of Ethereum and BNB Chain data counted about 270 million address-poisoning attempts aimed at 17 million victims, with 6,633 incidents and at least $83.8M lost ([Tsuchiya et al., USENIX Security 2025](https://www.usenix.org/conference/usenixsecurity25/presentation/tsuchiya)).
+This is not a single story. A Carnegie Mellon study of Ethereum and BNB Chain from July 2022 to June 2024 counted about 270 million address-poisoning attempts against 17 million victims, with 6,633 incidents and at least $83.8M lost (Tsuchiya, Dong, Soska and Christin, "Blockchain Address Poisoning", [USENIX Security 2025](https://www.usenix.org/conference/usenixsecurity25/presentation/tsuchiya), [arXiv 2501.16681](https://arxiv.org/abs/2501.16681)).
 
 Products that sell stablecoin payments say the same thing in their help pages: a wrong address is lost.
 
@@ -76,7 +76,7 @@ Products that sell stablecoin payments say the same thing in their help pages: a
 
 - **1. Hold.** The first payment to an address is locked in the `HandshakeSend` contract, not sent. The sender signs a gasless EIP-3009 authorisation whose nonce binds the receiver, amount, timeout, trust cap and a commitment to a secret code. A relayer cannot change any of them.
 - **2. Pair.** The sender's browser makes a 256-bit pairing code and puts it in a claim link or QR. The sender sends that link to the receiver through a channel they already trust: a saved contact, or a QR scan in person. The code never goes to our server before the receiver accepts.
-- **3. Prove.** The receiver opens the link and signs an EIP-712 `Accept` (proof of the key) that carries the code (proof they got the link). The contract releases the money only to the stored receiver, only if the code matches. A poisoner who owns the lookalike key never got the code and cannot accept. The real receiver sees "this payment is addressed to 0xAB12…9F3C, not your address", and the sender cancels. If nobody acts, anyone can refund the sender after the timeout.
+- **3. Prove.** The receiver opens the link and signs an EIP-712 `Accept` (proof of the key) that carries the code (proof they got the link). The contract releases the money only to the stored receiver, only if the code matches. A poisoner who owns the lookalike key never got the code and cannot accept. The real receiver sees "this payment is addressed to 0x204E…A5B5, not your address", and the sender cancels. If nobody acts, anyone can refund the sender after the timeout.
 - **4. Trust and agents.** After a handshake the pair is trusted in one direction, up to a cap, for 30 days: later payments go straight through, and anything over the cap is held again. A payments agent works under an owner mandate (per-payment cap, rolling 24 h cap, budget, expiry, instant revoke). It can pay only payees the owner promoted. For any other address it can only open a request that the owner must approve. Every refusal is an on-chain event.
 
 **The honest limit.** The code is only as safe as the channel it travels through. If the attacker reads the channel you send the link on, they get the code. Send the link to a saved contact, not as a reply in the thread where the new address arrived.
@@ -220,7 +220,7 @@ sequenceDiagram
   Alice->>Chat: claim link with the code, to Bob's saved contact
   Chat-->>Bob: claim link arrives
   Bob->>Bob: opens link, page reads the receiver from the chain
-  Note over Bob: addressed to 0xAB12...9F3C, not your address
+  Note over Bob: addressed to 0x204E...A5B5, not your address
   Bob-->>Alice: reports the mismatch
   Mallory->>R: Accept signed with the lookalike key, no code
   R->>C: accept with a wrong code
@@ -238,10 +238,12 @@ Aevum testnet, chain ID 44005, RPC `https://rpc-test.qday.info`, explorer `https
 
 | Contract | Address | Explorer | Notes |
 |---|---|---|---|
-| HandshakeSend | `0x7dDa276D9c0FC1086E99c83cfA248951FD1C3a35` | [address, verified source](https://explorer-test.qday.info/address/0x7dDa276D9c0FC1086E99c83cfA248951FD1C3a35#code) | Block 5369461, deploy tx [`0xddf8e1...e83577`](https://explorer-test.qday.info/tx/0xddf8e10ae5748afa948bddfe1ab9006f2df29c6c229013d649b497f866e83577). Demo bounds: min timeout 60 s, max 7 days. <!-- FILL: v1 values from deployments/aevum.json; replace address, block and tx here, in SUBMISSION.md and in docs/api.md if the contract is redeployed as v2 --> |
+| HandshakeSend (v2) | `0xb8F76538030e715Dc61a35eECAe6a81740fB9528` | [address, verified source](https://explorer-test.qday.info/address/0xb8F76538030e715Dc61a35eECAe6a81740fB9528#code) | Block 5370470, deploy tx [`0x010b1f…c9db00`](https://explorer-test.qday.info/tx/0x010b1f4e8afc54fea177c33a781ae8826f50c31dd0e7b95e11b0d701cdc9db00). Verified on Blockscout. Demo bounds: min timeout 60 s, max 7 days. |
 | tUSD8 (not ours) | `0x456569838f1d43009A91ebA4263147Afd7233483` | [address](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) | Circle FiatToken v2.2 style, 6 decimals, EIP-3009 and EIP-2612 |
 
-Demo roles (public testnet burners, hold cents only):
+The first deployment, v1 (`0x7dDa276D9c0FC1086E99c83cfA248951FD1C3a35`), is superseded by v2 and is not used. v2 adds epoch-tagged agent requests (cancelling a request from an old mandate cannot inflate a new budget), owner-scoped agent unbinding and a reentrancy guard on `setMandate`.
+
+Demo roles (public testnet burners, hold cents only). Mallory's address matches Bob's on the first three and last three hex characters (both display as `0x204…5B5`), and she holds its real key:
 
 | Role | Address |
 |---|---|
@@ -249,21 +251,22 @@ Demo roles (public testnet burners, hold cents only):
 | Bob (real receiver) | `0x204027d8005fDC2b952eBeb16B3D362A1E4f25B5` |
 | Agent | `0x991839fb26FE406b31D56C0148bf3193Cccc57ed` |
 | Relayer | `0x36667F979247318f3E051D739d10120963828D3f` |
-| Mallory (owns the lookalike of Bob's address) | TBD <!-- FILL: Mallory address from the ground key --> |
+| Mallory (owns the lookalike of Bob's address) | `0x204ED2f9F3350B1Dfd5EcEAF2B2C81Db34c5A5B5` |
 
 ---
 
 ## Core workflows
 
-Every hash below comes from a real run on chain 44005. The full table, with expected versus actual result for each step, is in [docs/demo-run.md](docs/demo-run.md).
+Every hash below comes from a real run on chain 44005 (2026-12-11): `pnpm e2e` finished **19/19 steps as expected**, and Alice's tUSD8 was 5 before and 5 after (only gas was spent). The full table, with expected versus actual result for each step, is in [docs/demo-run.md](docs/demo-run.md). Attack results are in [docs/attacks.md](docs/attacks.md): **26 PASS, 0 FAIL, 2 covered by fork tests only**.
 
-| # | Workflow | What happens | Transaction |
+| # | Workflow | What happens | Transactions |
 |---|---|---|---|
-| 1 | **First payment** | Alice sends 0.10 tUSD8 to Bob with a pair cap of 0.25. It is HELD. Bob opens the claim link and signs Accept. RELEASED. Alice to Bob is now L1. | hold TBD <!-- FILL: deposit tx -->, accept TBD <!-- FILL: accept tx --> |
-| 2 | **Lookalike save** | Alice sends 0.10 to the lookalike. HELD. Mallory accepts without the code: `BadCode`. Bob sees the mismatch. Alice cancels. | hold TBD <!-- FILL -->, failed accept TBD <!-- FILL: failed BadCode tx -->, cancel TBD <!-- FILL --> |
-| 3 | **Trusted send, then over cap** | Alice sends 0.20 to Bob: PAID DIRECT. Alice sends 0.40: over the 0.25 cap, HELD again, and she cancels it. | direct TBD <!-- FILL -->, held TBD <!-- FILL -->, cancel TBD <!-- FILL --> |
-| 4 | **Agent under a mandate** | Mandate: 0.30 per payment, 0.50 per day, 1.00 budget, 1 hour. Invoice 1 (Bob Design, 0.10) PAID. Invoice 2 (same vendor name, lookalike address) HELD FOR OWNER, owner cancels. Invoice 3 (0.90) REFUSED over the cap. Revoke, then invoice 1 again: REFUSED, revoked. | set mandate TBD <!-- FILL -->, paid TBD <!-- FILL -->, held TBD <!-- FILL -->, refused TBD <!-- FILL -->, revoked TBD <!-- FILL --> |
-| 5 | **Refund after timeout** | A 60 s hold expires. A stranger calls `refund` and the money goes back to Alice. | hold TBD <!-- FILL -->, refund TBD <!-- FILL --> |
+| 1 | **First payment** | Alice sends 0.10 tUSD8 to Bob with a pair cap of 0.25. It is HELD. Bob opens the claim link and signs Accept. RELEASED. Alice to Bob is now L1. | hold [`0x2482d27c…`](https://explorer-test.qday.info/tx/0x2482d27c84d364d1d60bd1bfcd0010b3ee450edcf8678854cd5636b11ecbdda0), accept [`0xf5c9ba98…`](https://explorer-test.qday.info/tx/0xf5c9ba98ee7e7c257229723478d6a72158b22c0c0536bf0489550d44847f4176) |
+| 2 | **Lookalike save** | Alice sends 0.10 to the lookalike. HELD. Mallory accepts without the code: `BadCode`. Bob sees the mismatch. Alice cancels. | hold [`0x3eaa30a7…`](https://explorer-test.qday.info/tx/0x3eaa30a7c3f89df6b67fc4977865df78239e6a6147498fd9f3b8d2f141f5e4e9), failed accept (`BadCode`) [`0x22b86409…`](https://explorer-test.qday.info/tx/0x22b86409fb847b1decb38826ddb43810c747e726121af974274ae9f1dfcfec90), cancel [`0x143bcb2f…`](https://explorer-test.qday.info/tx/0x143bcb2f50a5fd3e029578c997b7d20390fe3cccdba6ce4629167251b330136c) |
+| 3 | **Trusted send, then over cap** | Alice sends 0.20 to Bob: PAID DIRECT. Alice sends 0.40: over the 0.25 cap, HELD again, and she cancels it. | direct [`0x114e053b…`](https://explorer-test.qday.info/tx/0x114e053be05c1ae370d48a85064b4a33efdbd911df3a7637e546edad9f833ec9), held [`0xa390b870…`](https://explorer-test.qday.info/tx/0xa390b8709077b044225dea91104c07fd0c031ff0fe1624ddf0bfc55dbf7397cb), cancel [`0xc3cd80d4…`](https://explorer-test.qday.info/tx/0xc3cd80d4eb516b08d8a1208ae058faa3006b47c026f0ef87c8d278f975845c9e) |
+| 4 | **Agent under a mandate** | Mandate: 0.30 per payment, 0.50 per day, 1.00 budget, 1 hour. Owner promotes Bob. Invoice 1 (Bob Design, 0.10) PAID. Invoice 2 (same vendor name, lookalike address) HELD FOR OWNER, owner cancels. Invoice 3 (0.90) REFUSED over the cap. Revoke, then invoice 1 again: REFUSED, revoked. | mandate [`0x10ad3f79…`](https://explorer-test.qday.info/tx/0x10ad3f7998259c0895bfabb617292c62ca4e15af1dfb48733082da6ed43895a3), promote [`0x4d1d8042…`](https://explorer-test.qday.info/tx/0x4d1d804294360df7697f16d0260f471c7afefd34628a8180e93f6be6c218d90c), paid [`0x63b39b39…`](https://explorer-test.qday.info/tx/0x63b39b39f1d8c51dd7e71eadcb8de428e09cd9bf495a583cb7098a953772e3ce), held [`0xca784ead…`](https://explorer-test.qday.info/tx/0xca784eadf872d2378dbb11d93897f103172171a11b4b1b0757baba7daa88a8df), cancel [`0xd4243744…`](https://explorer-test.qday.info/tx/0xd4243744bd512dcf6053e018f84ab36faf6780c53c6ae79a513c06dd819d31c8), refused over cap [`0x780fb40a…`](https://explorer-test.qday.info/tx/0x780fb40a4e89d5934d0c13c853fb8dbfcb4a6db0bb0c26d08fb09c3356f00175), revoke [`0x4d0aadfa…`](https://explorer-test.qday.info/tx/0x4d0aadfacdca73b0252d4dee6222e53d58990b30b2736fd589e2d206b6a0946b), refused revoked [`0xe8d57fa1…`](https://explorer-test.qday.info/tx/0xe8d57fa187866e54dbe535a9f2d8cc66c324ecbba1a5bf630793ca82ab9dcbd7) |
+| 5 | **Refund after timeout** | A 60 s hold expires. Accept after expiry reverts `Expired`, then a stranger calls `refund` and the money goes back to Alice (attack A8). | late accept [`0xdc76469f…`](https://explorer-test.qday.info/tx/0xdc76469fa9882615cd2861cc0336d3472aa975358a6fb3740997ca29d942960d), refund [`0xef1913e5…`](https://explorer-test.qday.info/tx/0xef1913e55284fa27e2e2c24e5639816119deadb60a0d5b1b9d98b33f218ce97d) |
+
 
 ---
 
@@ -350,7 +353,7 @@ Only the owner can raise any limit (`setMandate` starts a new epoch and clears t
 
 Outcomes: `Refused` 0, `Paid` 1, `Held` 2. Hold states: `None` 0, `Held` 1, `Released` 2, `Cancelled` 3, `Refunded` 4.
 
-A held agent request is **not escrowed**: the tokens stay in the owner's wallet. Nobody can accept it until the owner calls `ownerApprove` (the owner's app makes the code and sends the claim link to the vendor's saved contact). On accept the contract does `transferFrom(owner, receiver)` and records a handshake owner to payee, so the owner can then promote the payee. Cancelling or refunding a request moves no tokens, gives the amount back to the budget and the 24 h window, and clears the invoice reference so the real invoice can still be paid.
+A held agent request is **not escrowed**: the tokens stay in the owner's wallet. Nobody can accept it until the owner calls `ownerApprove` (the owner's app makes the code and sends the claim link to the vendor's saved contact). On accept the contract does `transferFrom(owner, receiver)` and records a handshake owner to payee, so the owner can then promote the payee. Cancelling or refunding a request moves no tokens, gives the amount back to the budget and the 24 h window, and clears the invoice reference so the real invoice can still be paid. Each request records the mandate epoch it was counted under, and only a request from the current mandate is credited back, so cancelling an old one cannot inflate a new budget.
 
 ### Threat model
 
@@ -462,7 +465,7 @@ pnpm e2e            # runs the whole demo flow headless on the chain in HS_NETWO
 pnpm attacks        # runs the attack suite, prints a tx hash for each line, writes docs/attacks.md
 ```
 
-`pnpm return-funds` sends test tUSD8 held by the demo roles back to Alice. `pnpm e2e` prints `step | expected | result | tx hash | explorer link`. `pnpm attacks` sends the reverting transactions with a fixed gas limit so the failed transaction shows up on Blockscout.
+The live demo runs as one long-lived Node process (the `Dockerfile` builds the app and starts it with `next start`). The relayer keeps its serial transaction queue, rate limits and caches in memory, so run exactly one instance. `pnpm return-funds` sends test tUSD8 held by the demo roles back to Alice. `pnpm e2e` prints `step | expected | result | tx hash | explorer link`. `pnpm attacks` sends the reverting transactions with a fixed gas limit so the failed transaction shows up on Blockscout.
 
 ---
 
@@ -470,12 +473,33 @@ pnpm attacks        # runs the attack suite, prints a tx hash for each line, wri
 
 | Suite | Command | Result |
 |---|---|---|
-| Unit and negative tests (local, test token with EIP-3009 and EIP-2612) | `make test` | TBD <!-- FILL: N passed, 0 failed (contracts/test/HandshakeSend.t.sol and NaiveContrast.t.sol; two skipped tests record known findings) --> |
-| Fork tests against the real tUSD8 | `make test-fork` (or `cd contracts && forge test --fork-url https://rpc-test.qday.info`) | TBD <!-- FILL: N passed, 0 failed (contracts/test/fork/) --> |
-| Invariant tests | `cd contracts && forge test --match-contract Invariant` | TBD <!-- FILL: runs, depth, result --> |
-| Gas report | `cd contracts && forge test --gas-report` | TBD <!-- FILL: paste the table for deposit, accept, cancel, refund, tryAgentPay --> |
-| End to end on chain 44005 | `pnpm e2e` | TBD <!-- FILL: steps passed of total --> |
-| Attack suite on chain 44005 | `pnpm attacks` | TBD <!-- FILL: attacks with expected result, see docs/attacks.md --> |
+| Unit and negative tests, on a FiatToken-shaped mock (`TestUSD8`) | `make test-unit` | 86 unit tests and 3 contrast tests, all passing |
+| Invariant tests | `make test-invariant` | 6 invariants, 64 runs at depth 30, all holding |
+| Fork tests against the real tUSD8 | `make test-fork` | 9 tests, all passing |
+| Gas report | `make gas-report` (writes `contracts/gas-report.txt`) | see the table below |
+| End to end on chain 44005 | `pnpm e2e` | 19 of 19 steps as expected ([docs/demo-run.md](docs/demo-run.md)) |
+| Attack suite on chain 44005 | `pnpm attacks` | 26 PASS, 0 FAIL, 2 covered by fork tests only ([docs/attacks.md](docs/attacks.md)) |
+
+The starter kit's own `Checkout` tests (11 unit, 3 fork) are separate and still run under `make test`.
+
+The three contrast tests in `contracts/test/NaiveContrast.t.sol` put the same attack on a signature-only escrow and on `HandshakeSend`:
+
+- `test_poisoning_1_naiveSignatureOnlyEscrow_lookalikeOwnerSignsAndTakesTheMoney`
+- `test_poisoning_2_handshakeSend_lookalikeOwnerSignsButHasNoCode_revertsBadCode_aliceCancelsAndIsRefunded`
+- `test_poisoning_3_handshakeSend_realBobWithTheCodeCannotClaimTheLookalikeHold_revertsBadSigner`
+
+Gas, from the unit tests on the mock token (median per call, and the most expensive call seen). Costs on the real tUSD8 may differ slightly; the full table is in [contracts/gas-report.txt](contracts/gas-report.txt).
+
+| Function | Median gas | Max gas |
+|---|---|---|
+| `deposit` | 222,164 | 222,388 |
+| `accept` | 104,710 | 124,198 |
+| `cancel` | 60,002 | 65,106 |
+| `cancelWithSig` | 54,731 | 74,126 |
+| `refund` | 62,771 | 99,284 |
+| `tryAgentPay` (approx. 142k to pay, 214k when it opens a request) | 142,102 | 213,601 |
+| `setMandate` (with permit) | 204,984 | 204,984 |
+| `ownerApprove` | 27,942 | 50,714 |
 
 Fork tests use the real tUSD8 at 6 decimals and sign the EIP-3009 authorisations against the token's real domain. Each negative test asserts the exact custom error or the exact `Refused` reason.
 
@@ -513,6 +537,8 @@ The invariant test (`contracts/test/invariant/HandshakeInvariant.t.sol`) drives 
 13. **Everything is public on chain.** Pairs, amounts and payees are visible. Aevum is a validium with one sequencer.
 14. **The code stays in the sender's browser** so the link can be sent again. If the sender clears that storage, the hold can still be cancelled or refunded, but the link cannot be rebuilt.
 15. **A failed accept with a bad code leaves no on-chain trace** unless someone sends the reverting transaction anyway. The sender is not alerted.
+16. **A reverted accept publishes its calldata, including the code.** So the relayer and the app always simulate an accept first and never broadcast one that carries the real code when it would revert. The claim page shows no Accept button when the connected address is not the hold's receiver. Only the deliberate demo "send anyway" transaction (Mallory, with a random code) is broadcast.
+17. **The testnet RPC occasionally drops a transaction.** The relayer rebroadcasts once. A hold never strands funds in that case: the payer can `cancel` it directly, and anyone can `refund` it after expiry.
 
 ---
 

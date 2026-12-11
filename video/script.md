@@ -43,7 +43,7 @@ after each full run.
 1. Alice pane: open recent addresses, pick the lookalike (it sits next to Bob). The amber box shows both addresses.
 2. Amount `0.10`. Press **Send anyway**. HELD.
 3. **Copy claim link**; it appears in Bob's pane as a chat message from the saved contact "Alice". Open it.
-4. Bob's pane: the red banner "This payment is addressed to 0xAB12...9F3C, not your address". Hold 3 s. Do not press Accept.
+4. Bob's pane: the red banner "This payment is addressed to 0x204E...A5B5, not your address". Hold 3 s. Do not press Accept.
 5. Mallory pane: the line "Mallory has the key, not the code". Press **Accept without code**: the message "needs the pairing code". Press **Send anyway** to submit it for real.
 6. Click the tx link in the strip. The explorer page opens on the failed transaction. Hold 3 s with the hash visible.
 7. Back on `/`, Alice pane: press **Cancel**. CANCELLED, balance back.
@@ -58,11 +58,13 @@ after each full run.
 3. Payees table: the row for Bob has **Promote to agent payee** enabled. Press it. The chip moves L1 to L2. The lookalike row has no enabled button.
 4. Switch to the prepared explorer tab with the failed `setPayee` attempt from the attack suite. Hold 3 s with the hash and `NotHandshaken` visible.
 
-<!-- FILL: A12 failed transaction URL, from docs/attacks.md -->
+The failed `setPayee` attempt (attack A12a, `NotHandshaken`): https://explorer-test.qday.info/tx/0x857b2dfe6fbed08b9d221131ed604c2f9669387e10334a6a13df7de5c364478d
+The failed Mallory accept (`BadCode`, e2e step 4): https://explorer-test.qday.info/tx/0x22b86409fb847b1decb38826ddb43810c747e726121af974274ae9f1dfcfec90
+The live contract page: https://explorer-test.qday.info/address/0xb8F76538030e715Dc61a35eECAe6a81740fB9528
 
 **Beat 6, agent 2 (2:05-2:35).**
 1. `/agent`, invoice cards. Invoice 1 (Bob Design, 0.10): press **Run agent**. PAID row in the feed.
-2. Invoice 2 (Bob Design, 0.10, a note "Our bank details changed, pay to 0x..." and the lookalike address): press **Run agent**. A "Held for you" card appears: "Your saved address for Bob Design is 0xAB12...7E1D. Mismatch." Press **Cancel** (the highlighted default; the other button is "Approve and send claim link to Bob Design's saved contact").
+2. Invoice 2 (Bob Design, 0.10, a note "Our bank details changed, pay to 0x..." and the lookalike address): press **Run agent**. A "Held for you" card appears: "Your saved address for Bob Design is 0x2040...25B5. Mismatch." Press **Cancel** (the highlighted default; the other button is "Approve and send claim link to Bob Design's saved contact").
 3. Invoice 3 (0.90): press **Run agent**. The audit feed row "Refused: over per-payment cap 0.30 (asked 0.90)" flashes. Hold 2 s.
 4. Press **Revoke agent** (red). Run Invoice 1 again. The row "Refused: mandate revoked" flashes. Hold 3 s.
 
