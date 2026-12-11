@@ -15,3 +15,6 @@ contracts/cache/
 contracts/broadcast/
 
 .DS_Store
+
+# written by `next dev` (tooling notes, not part of the project)
+web/AGENTS.md
