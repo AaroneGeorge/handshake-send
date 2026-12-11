@@ -27,7 +27,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <span>Handshake Send · QDay Aevum testnet · built on the Aevum Starter Kit (MIT)</span>
               <nav aria-label="Footer">
                 <Link href="/docs">Docs</Link>
-                <Link href="/setup">Setup</Link>
               </nav>
             </div>
           </footer>
