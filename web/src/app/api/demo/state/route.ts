@@ -3,6 +3,7 @@ import type { Address } from "viem";
 import { chain, explorer, handshakeAddress, isFork, publicClient, relayerAccount, roleAccount, tokenAddress } from "@/lib/server/chain";
 import { savedContacts } from "../../_relayer/demo";
 import { recentHolds } from "../../_relayer/ops";
+import { resetStatus } from "../../_relayer/reset";
 import { decodeError, fail, json, rateLimited, recentTxs, relayerBalance } from "../../_relayer/rails";
 
 export const runtime = "nodejs";
@@ -56,6 +57,7 @@ async function build() {
     contacts: savedContacts(),
     holds,
     txs: recentTxs(),
+    reset: resetStatus(),
   };
 }
 

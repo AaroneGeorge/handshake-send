@@ -424,3 +424,5 @@ mark.hs-diff.warn { background: #5c3a14; color: #ffd9b8; }
   .hs-pick { grid-template-columns: auto 1fr; }
   .hs-pick-note { display: none; }
 }
+.hs-strip-item.dropped { border-color: var(--bad-line); }
+.hs-strip-item.info { border-style: dashed; color: var(--accent-text); }

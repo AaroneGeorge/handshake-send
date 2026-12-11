@@ -6,11 +6,12 @@ import {
   HttpRequestError,
   TimeoutError,
   WaitForTransactionReceiptTimeoutError,
+  encodeFunctionData,
   type Abi,
   type Address,
   type Hex,
 } from "viem";
-import { nonceManager } from "viem/accounts";
+import { nonceManager, type PrivateKeyAccount } from "viem/accounts";
 import { handshakeSendAbi } from "@aevum-kit/aevum";
 import {
   chain,
@@ -32,7 +33,6 @@ import { errorPlain, HOLD_STATE, longAddr, tokenErrorPlain } from "@/lib/handsha
 export const MAX_BODY_BYTES = 8 * 1024;
 const PER_IP_PER_MINUTE = 30;
 const MIN_RELAYER_WEI = 50_000_000_000_000_000n; // 0.05 tQDAY
-const RECEIPT_WAIT_MS = 30_000;
 const FORCED_GAS = 300_000n;
 
 // ------------------------------------------------------------------ responses
@@ -212,14 +212,15 @@ export async function readHold(holdId: Hex): Promise<ChainHold> {
 export interface TxEntry {
   at: number;
   event: string;
-  hash: Hex;
-  status: "confirmed" | "reverted" | "pending";
+  /** Absent on progress lines (status "info"). */
+  hash?: Hex;
+  status: "confirmed" | "reverted" | "pending" | "dropped" | "info";
   holdId?: Hex;
 }
 
 const txLog: TxEntry[] = [];
 export function logTx(e: TxEntry) {
-  const i = txLog.findIndex((x) => x.hash === e.hash);
+  const i = e.hash ? txLog.findIndex((x) => x.hash === e.hash) : -1;
   if (i >= 0) txLog[i] = e;
   else txLog.unshift(e);
   if (txLog.length > 100) txLog.length = 100;
@@ -281,17 +282,42 @@ interface SendArgs {
   /** Skip simulation and send with a fixed gas limit, so a reverting tx lands on chain (demo only). */
   force?: boolean;
   ctx?: { receiver?: string; state?: string };
+  /** Sender. Default: the relayer (checked for gas first). Demo roles send their own txs (e.g. revokeTrust). */
+  from?: PrivateKeyAccount;
+}
+
+const DROP_CHECK_MS = 25_000;
+const AFTER_REBROADCAST_MS = 20_000;
+
+async function receiptWithin(hash: Hex, ms: number) {
+  try {
+    return await publicClient.waitForTransactionReceipt({ hash, timeout: ms, pollingInterval: 1_000 });
+  } catch (e) {
+    if (!(e instanceof WaitForTransactionReceiptTimeoutError)) console.error("[relayer] receipt", e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+async function knownToNode(hash: Hex): Promise<boolean> {
+  try {
+    return Boolean(await publicClient.getTransaction({ hash }));
+  } catch {
+    return false;
+  }
 }
 
 /**
- * Simulate (unless forced), then send as a legacy tx through the one serial queue, then wait up to 30 s for the
+ * Simulate (unless forced), sign locally and broadcast a legacy tx through the one serial queue, then wait for the
  * receipt. A revert in simulation becomes a Refusal with the plain-language reason (HTTP 422) and costs no gas.
+ * If after 25 s there is no receipt and the node does not know the tx (dropped), the same signed tx is rebroadcast
+ * once; if it is still unknown, the nonce manager is reset and the caller gets a plain "dropped, retry" error.
  */
 export async function send(a: SendArgs): Promise<SendResult> {
-  const acct = await relayer();
+  const acct = a.from ?? (await relayer());
   const call = { address: a.address, abi: a.abi, functionName: a.functionName, args: a.args } as const;
+  const resetNonce = () => nonceManager.reset({ address: acct.address, chainId: chain.id });
   let result: unknown;
-  const hash = await serial(async () => {
+  const { hash, raw } = await serial(async () => {
     if (!a.force) {
       try {
         result = await simulate(call, acct.address);
@@ -301,29 +327,53 @@ export async function send(a: SendArgs): Promise<SendResult> {
       }
     }
     const wallet = walletFor(acct);
-    const write = () => {
+    const data = encodeFunctionData({ abi: a.abi, functionName: a.functionName, args: a.args });
+    const signAndSend = async () => {
       // Another process may share this key (scripts, a second server): always start from the chain's pending nonce.
-      nonceManager.reset({ address: acct.address, chainId: chain.id });
+      resetNonce();
+      const req = await wallet.prepareTransactionRequest({
+        account: acct,
+        chain,
+        to: a.address,
+        data,
+        type: "legacy",
+        ...(a.force ? { gas: FORCED_GAS } : {}),
+      });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return wallet.writeContract({ ...(call as any), account: acct, chain, type: "legacy", ...(a.force ? { gas: FORCED_GAS } : {}) });
+      const signed = (await wallet.signTransaction(req as any)) as Hex;
+      return { hash: await publicClient.sendRawTransaction({ serializedTransaction: signed }), raw: signed };
     };
     try {
-      return (await write()) as Hex;
+      return await signAndSend();
     } catch (e) {
-      if (e instanceof BaseError && /nonce/i.test(e.message)) return (await write()) as Hex;
+      if (e instanceof BaseError && /nonce/i.test(e.message)) return await signAndSend();
       throw e;
     }
   });
-  balCache = null;
+  if (!a.from) balCache = null;
   const event = a.label ? a.label(result) : a.event;
   logTx({ at: Date.now(), event, hash, status: "pending", holdId: a.holdId });
-  let status: SendResult["status"] = "pending";
-  try {
-    const r = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_WAIT_MS, pollingInterval: 1_000 });
-    status = r.status === "success" ? "confirmed" : "reverted";
-  } catch (e) {
-    if (!(e instanceof WaitForTransactionReceiptTimeoutError)) console.error("[relayer] receipt", e);
+
+  let receipt = await receiptWithin(hash, DROP_CHECK_MS);
+  if (!receipt) {
+    if (!(await knownToNode(hash))) {
+      console.warn("[relayer] tx unknown to the node after 25 s, rebroadcasting", hash);
+      try {
+        await publicClient.sendRawTransaction({ serializedTransaction: raw });
+      } catch (e) {
+        console.warn("[relayer] rebroadcast", e instanceof Error ? e.message.split("\n")[0] : e);
+      }
+      receipt = await receiptWithin(hash, AFTER_REBROADCAST_MS);
+      if (!receipt && !(await knownToNode(hash))) {
+        resetNonce();
+        logTx({ at: Date.now(), event: `${event} (dropped by the network)`, hash, status: "dropped", holdId: a.holdId });
+        throw new Refusal("The network dropped the transaction; please retry.", 503, "Dropped");
+      }
+    } else {
+      receipt = await receiptWithin(hash, 5_000);
+    }
   }
+  const status: SendResult["status"] = !receipt ? "pending" : receipt.status === "success" ? "confirmed" : "reverted";
   logTx({ at: Date.now(), event: status === "reverted" ? `${event} (reverted on chain)` : event, hash, status, holdId: a.holdId });
   return { txHash: hash, status, result };
 }

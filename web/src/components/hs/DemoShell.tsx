@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { fmtNative } from "@/lib/handshake";
+import { api, ApiError } from "@/lib/client/api";
 import { useDemo } from "@/lib/client/store";
 import { AlicePane } from "./AlicePane";
 import { BobPane } from "./BobPane";
@@ -16,9 +17,29 @@ const ROLES: { key: Role; label: string }[] = [
 ];
 
 export function DemoShell() {
-  const { state, stateError, reset } = useDemo();
+  const { state, stateError, reset, refresh } = useDemo();
   const [role, setRole] = useState<Role>("alice");
   const [split, setSplit] = useState(true);
+  const [resetMsg, setResetMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const resetting = Boolean(state?.reset?.running);
+
+  async function resetDemo() {
+    if (
+      !window.confirm(
+        "Reset the demo for everyone? This cancels Alice's open payments, revokes her trust in Bob and Mallory, and sends Bob's and Mallory's test tUSD8 back to Alice.",
+      )
+    )
+      return;
+    setResetMsg(null);
+    try {
+      await api.demoReset();
+      reset();
+      setResetMsg({ ok: true, text: "Reset started. Progress shows in the transaction strip." });
+      await refresh();
+    } catch (e) {
+      setResetMsg({ ok: false, text: e instanceof ApiError ? e.plain : "Could not start the reset." });
+    }
+  }
 
   useEffect(() => {
     // Phones get one pane at a time.
@@ -64,8 +85,16 @@ export function DemoShell() {
           >
             Reset view
           </button>
+          <button type="button" className="btn small secondary" disabled={resetting} onClick={resetDemo}>
+            {resetting ? "Resetting…" : "Reset demo"}
+          </button>
         </div>
       </div>
+      {resetMsg && (
+        <div className={`notice ${resetMsg.ok ? "good" : "bad"} hs-wide`} role="status">
+          <span>{resetMsg.text}</span>
+        </div>
+      )}
 
       {stateError && (
         <div className="notice warn hs-wide">
@@ -104,11 +133,11 @@ function TxStrip() {
       <span className="hs-strip-title">Transactions</span>
       {txs.length === 0 && <span className="hs-muted">No transactions yet.</span>}
       <div className="hs-strip-list">
-        {txs.slice(0, 12).map((t) => (
-          <span key={t.hash} className={`hs-strip-item ${t.status}`}>
+        {txs.slice(0, 14).map((t) => (
+          <span key={t.hash ?? `${t.at}:${t.event}`} className={`hs-strip-item ${t.status}`}>
             <span className="num hs-muted">{new Date(t.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
             <span>{t.event}</span>
-            <TxLink hash={t.hash} />
+            {t.hash && <TxLink hash={t.hash} />}
           </span>
         ))}
       </div>

@@ -32,8 +32,8 @@ export interface HoldView {
 export interface TxEntry {
   at: number;
   event: string;
-  hash: Hex;
-  status: "confirmed" | "reverted" | "pending";
+  hash?: Hex;
+  status: "confirmed" | "reverted" | "pending" | "dropped" | "info";
   holdId?: Hex;
 }
 export interface DemoState {
@@ -50,6 +50,7 @@ export interface DemoState {
   contacts: { name: string; address: Address }[];
   holds: HoldView[];
   txs: TxEntry[];
+  reset?: { running: boolean; lastAt: number | null };
 }
 
 export class ApiError extends Error {
@@ -98,6 +99,7 @@ export const api = {
   demoAccept: (b: { as: "bob" | "mallory"; holdId: Hex; code?: Hex; force?: boolean }) => post<TxResult>("/api/demo/accept", b),
   demoCancel: (holdId: Hex) => post<TxResult>("/api/demo/cancel", { holdId }),
   demoReturn: (amount: string) => post<TxResult>("/api/demo/return", { amount }),
+  demoReset: () => post<{ started: boolean }>("/api/demo/reset", {}),
   accept: (b: { holdId: Hex; code: Hex; deadline: string; signature: Hex }) => post<TxResult>("/api/accept", b),
   refund: (holdId: Hex) => post<TxResult>("/api/refund", { holdId }),
 };

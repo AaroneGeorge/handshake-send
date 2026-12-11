@@ -171,14 +171,23 @@ export async function relayRefund(holdId: Hex) {
 }
 
 /** Demo only: a relayed EIP-3009 transferWithAuthorization (Bob returns test funds to Alice). */
-export async function relayTransfer(from: Address, to: Address, value: bigint, validAfter: bigint, validBefore: bigint, nonce: Hex, sig: Hex) {
+export async function relayTransfer(
+  from: Address,
+  to: Address,
+  value: bigint,
+  validAfter: bigint,
+  validBefore: bigint,
+  nonce: Hex,
+  sig: Hex,
+  event = "Bob returned test funds to Alice",
+) {
   const { v, r, s } = splitSig(sig);
   return send({
     address: tokenAddress,
     abi: eip3009Abi,
     functionName: "transferWithAuthorization",
     args: [from, to, value, validAfter, validBefore, nonce, v, r, s],
-    event: "Bob returned test funds to Alice",
+    event,
   });
 }
 
