@@ -204,6 +204,9 @@ export function isTransientRpc(e: unknown): boolean {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const TRANSIENT_RETRY_MS = 1_500;
+const TRANSIENT_BACKOFF_MS = [1_500, 3_000, 6_000]; // up to 3 retries per send (simulate and before broadcast together)
+const RETRY_BUDGET_MS = 11_000; // never hold the serial queue longer than this for retries
+const shortOf = (e: unknown) => (e instanceof BaseError ? e.shortMessage : e instanceof Error ? e.message : String(e));
 
 export function decodeError(e: unknown, ctx: { receiver?: string; state?: string } = {}): Decoded {
   if (e instanceof Refusal) return { status: e.status, code: e.code, plain: e.plain };
@@ -422,18 +425,29 @@ export async function send(a: SendArgs): Promise<SendResult> {
   const resetNonce = () => nonceManager.reset({ address: acct.address, chainId: chain.id });
   let result: unknown;
   const { hash, raw } = await serial(async () => {
+    // Aevum's RPC gateway sometimes refuses for a few seconds. Back off 1.5, 3 and 6 s, all within RETRY_BUDGET_MS of
+    // this job, so other requests in the queue wait at most about 11 s for it.
+    const started = Date.now();
+    let retries = 0;
+    const backoff = async (what: string, e: unknown): Promise<boolean> => {
+      const wait = TRANSIENT_BACKOFF_MS[retries];
+      if (wait === undefined || !isTransientRpc(e) || Date.now() - started + wait > RETRY_BUDGET_MS) return false;
+      retries++;
+      console.warn(`[relayer] transient RPC error (${what}), retry ${retries} in ${wait} ms:`, shortOf(e));
+      await sleep(wait);
+      return true;
+    };
+
     if (!a.force) {
-      try {
+      for (;;) {
         try {
           result = await simulate(call, acct.address);
+          break;
         } catch (e) {
-          if (!isTransientRpc(e)) throw e;
-          await sleep(TRANSIENT_RETRY_MS);
-          result = await simulate(call, acct.address); // once more, on the chain's state as it is now
+          if (await backoff("simulate", e)) continue; // again, on the chain's state as it is then
+          const d = decodeError(e, a.ctx);
+          throw new Refusal(d.plain, d.status, d.code);
         }
-      } catch (e) {
-        const d = decodeError(e, a.ctx);
-        throw new Refusal(d.plain, d.status, d.code);
       }
     }
     const wallet = walletFor(acct);
@@ -456,37 +470,40 @@ export async function send(a: SendArgs): Promise<SendResult> {
       signed = (await wallet.signTransaction(req as any)) as Hex;
       return { hash: await publicClient.sendRawTransaction({ serializedTransaction: signed }), raw: signed };
     };
-    try {
-      return await signAndSend();
-    } catch (e) {
-      const nonceError = e instanceof BaseError && /nonce/i.test(e.message);
-      // The broadcast itself failed on the network: the node may have taken it anyway, so send the very same signed
-      // tx again rather than a new one with the next nonce (which could pay twice).
-      const raw = signed as Hex | null;
-      if (raw && !nonceError && isTransientRpc(e)) {
-        console.warn("[relayer] broadcast failed on the network, sending the same tx again:", e instanceof BaseError ? e.shortMessage : e);
-        await sleep(TRANSIENT_RETRY_MS);
-        try {
-          return { hash: await publicClient.sendRawTransaction({ serializedTransaction: raw }), raw };
-        } catch (e2) {
-          if (e2 instanceof BaseError && /already known|nonce too low/i.test(`${e2.message} ${e2.details ?? ""}`))
-            return { hash: keccak256(raw), raw };
-          resetNonce();
-          throw e2;
-        }
-      }
-      // The nonce manager counts locally. Re-read the chain's pending nonce only when it is proven wrong: a nonce
-      // error (another process used this key), or a send that failed after a nonce was handed out (else the next tx
-      // would leave a gap and never mine). A dropped tx resets it below. Then retry once on a nonce error, or on a
-      // transient RPC failure before anything was broadcast: nonce, gas price and gas are all read again.
-      resetNonce();
-      if (nonceError) return await signAndSend();
-      if (isTransientRpc(e)) {
-        console.warn("[relayer] transient RPC error, retrying once:", e instanceof BaseError ? e.shortMessage : e);
-        await sleep(TRANSIENT_RETRY_MS);
+    let nonceRetried = false;
+    for (;;) {
+      try {
         return await signAndSend();
+      } catch (e) {
+        const nonceError = e instanceof BaseError && /nonce/i.test(e.message);
+        // The broadcast itself failed on the network: the node may have taken it anyway, so send the very same signed
+        // tx again rather than a new one with the next nonce (which could pay twice).
+        const raw = signed as Hex | null;
+        if (raw && !nonceError && isTransientRpc(e)) {
+          console.warn("[relayer] broadcast failed on the network, sending the same tx again:", shortOf(e));
+          await sleep(TRANSIENT_RETRY_MS);
+          try {
+            return { hash: await publicClient.sendRawTransaction({ serializedTransaction: raw }), raw };
+          } catch (e2) {
+            if (e2 instanceof BaseError && /already known|nonce too low/i.test(`${e2.message} ${e2.details ?? ""}`))
+              return { hash: keccak256(raw), raw };
+            resetNonce();
+            throw e2;
+          }
+        }
+        // The nonce manager counts locally. Re-read the chain's pending nonce only when it is proven wrong: a nonce
+        // error (another process used this key), or a send that failed after a nonce was handed out (else the next
+        // tx would leave a gap and never mine). A dropped tx resets it below. Then try again: once on a nonce error,
+        // and with backoff on a transient RPC failure before anything was broadcast (nonce, gas price and gas are
+        // all read again).
+        resetNonce();
+        if (nonceError && !nonceRetried) {
+          nonceRetried = true;
+          continue;
+        }
+        if (await backoff("send", e)) continue;
+        throw e;
       }
-      throw e;
     }
   });
   if (!a.from) balCache = null;

@@ -34,3 +34,8 @@ The demo flow, run headless on chain with the testnet role keys. Reproduce with 
 
 Reason codes: `Refused` and `AgentHeld` carry a reason (OVER_PER_PAYMENT_CAP, REVOKED, NEW_PAYEE, ...). A
 `Refused` transaction succeeds on purpose: the refusal itself is the on-chain audit record.
+
+## Known issues
+
+- Aevum's public RPC gateway sometimes refuses connections for a few seconds; the relayer retries for about 10 s,
+  then answers with a plain "please try again" message. Nothing is sent in that case.
