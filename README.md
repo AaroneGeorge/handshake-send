@@ -6,7 +6,7 @@
 |---|---|
 | Repo | https://github.com/AaroneGeorge/handshake-send |
 | Live demo | https://handshake.tailcdec7a.ts.net |
-| Demo video (2:58) | https://handshake.tailcdec7a.ts.net/handshake-send-demo.mp4 (also in the repo: [web/public/handshake-send-demo.mp4](https://github.com/AaroneGeorge/handshake-send/blob/main/web/public/handshake-send-demo.mp4)) |
+| Demo video (2:47) | https://handshake.tailcdec7a.ts.net/handshake-send-demo.mp4 (also in the repo: [web/public/handshake-send-demo.mp4](https://github.com/AaroneGeorge/handshake-send/blob/main/web/public/handshake-send-demo.mp4)) |
 | Chain | QDay Aevum testnet, chain 44005, token tUSD8 |
 | Track | **Open Innovation** (commercial escrow and approval workflows). Not Confirmation of Payee: that track asks for an ERC-8004 registry lookup, and Aevum publishes no registry. Here the proof comes from the receiver instead. |
 | Reference | [Contract and relayer reference](docs/api.md) · [Demo run with tx hashes](docs/demo-run.md) · [Attack suite results](docs/attacks.md) |
