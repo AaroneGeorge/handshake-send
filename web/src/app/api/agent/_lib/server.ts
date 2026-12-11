@@ -13,6 +13,7 @@ import {
 import {
   chain,
   handshakeAddress,
+  isFork,
   publicClient,
   roleAccount,
   serial,
@@ -40,10 +41,15 @@ export function hsAddress(): Address {
 
 const ROLE_NAME: Record<Role, string> = { alice: "Alice", bob: "Bob", mallory: "Mallory", agent: "The agent" };
 
+/** Fork only, when MALLORY_KEY is not set: the public address of Mallory's lookalike of Bob (0x204E…A5B5). */
+const FORK_LOOKALIKE = "0x204ED2f9F3350B1Dfd5EcEAF2B2C81Db34c5A5B5" as Address;
+
 export function roleAddress(role: Role): Address | null {
   if (role === "mallory") {
     const fallback = process.env.MALLORY_ADDRESS?.trim();
-    return roleAccount("mallory")?.address ?? (fallback && /^0x[0-9a-fA-F]{40}$/.test(fallback) ? (fallback as Address) : null);
+    if (roleAccount("mallory")) return roleAccount("mallory")!.address;
+    if (fallback && /^0x[0-9a-fA-F]{40}$/.test(fallback)) return fallback as Address;
+    return isFork ? FORK_LOOKALIKE : null;
   }
   return roleAccount(role)?.address ?? null;
 }
